@@ -2,6 +2,13 @@
 
 A top-down 2D physics sumo game built for **mouse and touch**, running on **Cloudflare Workers**, **Cloudflare D1 (SQLite)**, and **Durable Objects**.
 
+## Live Environments
+
+| Environment | URL | Notes |
+| :--- | :--- | :--- |
+| **Production** | [sumo-superdash.markus-amberla.workers.dev](https://sumo-superdash.markus-amberla.workers.dev) | Auto-deployed on merge to `main` ([Health API](https://sumo-superdash.markus-amberla.workers.dev/api/health)) |
+| **PR Previews** | `https://pr-<N>-sumo-superdash.markus-amberla.workers.dev` | Created per Pull Request (posted as a PR comment) and deleted automatically on merge/close |
+
 ---
 
 ## What Is Sumo Superdash?
