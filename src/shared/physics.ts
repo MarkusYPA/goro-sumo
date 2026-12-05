@@ -138,7 +138,7 @@ export const DEFAULT_PHYSICS_CONFIG: Readonly<PhysicsConfig> = Object.freeze({
   offCenterLinearPenalty: 0.2,
   dashCooldownSeconds: 0.75,
   dashStaminaCost: 0.4,
-  staminaRegenPerSecond: 0.26,
+  staminaRegenPerSecond: 0.35,
   maxLinearSpeed: 900,
   maxAngularSpeed: 28,
   velocityEpsilon: 0.5,
