@@ -66,6 +66,7 @@ export class SumoRoom extends DurableObject<WorkerBindings> {
 
     this.ensureSimLoopRunning();
     await this.scheduleIdleAlarm();
+    await this.notifyMatchmaker(engine.roomCode, engine.getConnectedCount());
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -173,8 +174,12 @@ export class SumoRoom extends DurableObject<WorkerBindings> {
           // Ignore sockets already closed.
         }
       }
+      const roomCode = this.engine?.roomCode ?? (await this.ctx.storage.get<string>("roomCode"));
       this.engine = null;
       await this.ctx.storage.deleteAll();
+      if (roomCode) {
+        await this.notifyMatchmaker(roomCode, 0);
+      }
       return;
     }
 
@@ -191,9 +196,22 @@ export class SumoRoom extends DurableObject<WorkerBindings> {
     }
 
     const remaining = this.ctx.getWebSockets().filter((s) => s !== ws);
+    const roomCode = this.engine?.roomCode ?? (await this.ctx.storage.get<string>("roomCode"));
     if (remaining.length === 0) {
       this.stopSimLoop();
       this.engine = null;
+    }
+    if (roomCode) {
+      await this.notifyMatchmaker(roomCode, remaining.length);
+    }
+  }
+
+  private async notifyMatchmaker(code: string, playerCount: number): Promise<void> {
+    if (!this.env?.MATCHMAKER) return;
+    try {
+      await this.env.MATCHMAKER.getByName("global").reportRoomState(code, playerCount);
+    } catch {
+      // Never block or break active gameplay if matchmaker reporting fails transiently.
     }
   }
 

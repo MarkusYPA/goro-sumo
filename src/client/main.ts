@@ -42,6 +42,8 @@ import {
   resolveWrestlerVisuals,
   type WrestlerCustomization,
 } from "../shared/customization";
+import type { AllocateRoomResult, MultiplayerErrorResponse } from "../shared/matchmaker";
+import { normalizeRoomCode } from "../shared/protocol";
 import type { UserProfile } from "../shared/profile";
 import { SoundEngine } from "./audio";
 import { loadLocalCustomization, setupCustomizeUI } from "./customize";
@@ -220,6 +222,10 @@ function mountArena(canvas: HTMLCanvasElement): void {
   const onlinePrivateBtn = document.getElementById("online-private-btn");
   const onlineJoinForm = document.getElementById("online-join-form") as HTMLFormElement | null;
   const onlineCodeInput = document.getElementById("online-code-input") as HTMLInputElement | null;
+  const onlineRoomCard = document.getElementById("online-room-card");
+  const onlineRoomLabel = document.getElementById("online-room-label");
+  const onlineRoomCode = document.getElementById("online-room-code");
+  const onlineCopyLinkBtn = document.getElementById("online-copy-link-btn");
   const onlineStatusNote = document.getElementById("online-status-note");
 
   const backToMenuBtn = document.getElementById("back-to-menu-btn");
@@ -362,37 +368,133 @@ function mountArena(canvas: HTMLCanvasElement): void {
     }
   });
 
-  // Wire Online 2P dialog hooks & URL invite prefill (backed by Durable Objects in #38–#40)
-  const showOnlineNotice = (message: string): void => {
+  // Wire Online 2P Matchmaker API, Private Ring invite links & ?room=CODE auto-detection
+  let pendingOnlineCode: string | null = null;
+  let onlineBusy = false;
+
+  const showOnlineNotice = (message: string | null): void => {
     if (!onlineStatusNote) return;
+    if (!message) {
+      onlineStatusNote.textContent = "";
+      onlineStatusNote.classList.add("hidden");
+      return;
+    }
     onlineStatusNote.textContent = message;
     onlineStatusNote.classList.remove("hidden");
   };
 
-  const initialRoomParam = new URLSearchParams(window.location.search).get("room");
-  if (initialRoomParam && onlineCodeInput) {
-    const cleanCode = initialRoomParam.replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 4);
-    if (cleanCode.length > 0) {
-      onlineCodeInput.value = cleanCode;
-      showOnlineNotice(`Invite code ${cleanCode} — Online 2P rooms go live next in Phase 4!`);
-      openOnlineSetup();
+  const showAllocatedRoom = (code: string, label: string, showCopyLink: boolean): void => {
+    pendingOnlineCode = code;
+    if (onlineRoomCode) onlineRoomCode.textContent = code;
+    if (onlineRoomLabel) onlineRoomLabel.textContent = label;
+    onlineCopyLinkBtn?.classList.toggle("hidden", !showCopyLink);
+    onlineRoomCard?.classList.remove("hidden");
+  };
+
+  const buildInviteUrl = (code: string): string => {
+    const url = new URL(window.location.href);
+    url.search = "";
+    url.hash = "";
+    url.searchParams.set("room", code);
+    return url.toString();
+  };
+
+  onlineCopyLinkBtn?.addEventListener("click", async () => {
+    if (!pendingOnlineCode) return;
+    const inviteUrl = buildInviteUrl(pendingOnlineCode);
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      if (onlineCopyLinkBtn) {
+        onlineCopyLinkBtn.textContent = "Copied!";
+        setTimeout(() => {
+          onlineCopyLinkBtn.textContent = "Copy Invite Link";
+        }, 1600);
+      }
+    } catch {
+      showOnlineNotice(`Share link: ${inviteUrl}`);
     }
+  });
+
+  const initialRoomParam = new URLSearchParams(window.location.search).get("room");
+  const initialRoomCode = normalizeRoomCode(initialRoomParam);
+  if (initialRoomCode && onlineCodeInput) {
+    onlineCodeInput.value = initialRoomCode;
+    showAllocatedRoom(initialRoomCode, "Invite Ring Detected", true);
+    showOnlineNotice(
+      `Ready to enter ring ${initialRoomCode} — live WebSocket arena connects in #40!`,
+    );
+    openOnlineSetup();
   }
 
-  onlineQuickBtn?.addEventListener("click", () => {
-    showOnlineNotice("Quick Match rooms go live next in Phase 4 (#38–#40)!");
+  onlineQuickBtn?.addEventListener("click", async () => {
+    if (onlineBusy) return;
+    onlineBusy = true;
+    showOnlineNotice("Searching for an open sumo ring…");
+    try {
+      const res = await fetch("/api/multiplayer/quick-match", { method: "POST" });
+      const data = (await res.json().catch(() => null)) as
+        | AllocateRoomResult
+        | MultiplayerErrorResponse
+        | null;
+      if (!res.ok || !data || !data.ok) {
+        showOnlineNotice(
+          (data && !data.ok ? data.error : null) ?? "Could not find a match right now.",
+        );
+        return;
+      }
+      showAllocatedRoom(
+        data.code,
+        data.matched ? "Opponent Found!" : "Quick Match Ring Ready",
+        false,
+      );
+      showOnlineNotice(
+        `${data.matched ? "Paired into" : "Opened"} public ring ${data.code} (${data.activeRooms}/${data.maxRooms} rings active). Live 2P arena sync lands next in #40!`,
+      );
+    } catch {
+      showOnlineNotice("Network error while contacting Matchmaker.");
+    } finally {
+      onlineBusy = false;
+    }
   });
-  onlinePrivateBtn?.addEventListener("click", () => {
-    showOnlineNotice("Private 4-letter Invite Rings go live next in Phase 4 (#38–#40)!");
+
+  onlinePrivateBtn?.addEventListener("click", async () => {
+    if (onlineBusy) return;
+    onlineBusy = true;
+    showOnlineNotice("Creating private sumo ring…");
+    try {
+      const res = await fetch("/api/multiplayer/private-room", { method: "POST" });
+      const data = (await res.json().catch(() => null)) as
+        | (AllocateRoomResult & { invitePath?: string })
+        | MultiplayerErrorResponse
+        | null;
+      if (!res.ok || !data || !data.ok) {
+        showOnlineNotice(
+          (data && !data.ok ? data.error : null) ?? "Could not create a private ring right now.",
+        );
+        return;
+      }
+      showAllocatedRoom(data.code, "Private Ring Ready", true);
+      showOnlineNotice(
+        `Private ring ${data.code} created (${data.activeRooms}/${data.maxRooms} rings active). Copy the invite link for your friend!`,
+      );
+    } catch {
+      showOnlineNotice("Network error while creating private ring.");
+    } finally {
+      onlineBusy = false;
+    }
   });
+
   onlineJoinForm?.addEventListener("submit", (e) => {
     e.preventDefault();
-    const code = (onlineCodeInput?.value ?? "").replace(/[^A-Za-z]/g, "").toUpperCase();
-    if (code.length !== 4) {
-      showOnlineNotice("Enter a 4-letter room code.");
+    const code = normalizeRoomCode(onlineCodeInput?.value ?? "");
+    if (!code) {
+      showOnlineNotice("Enter a valid 4-letter room code (A–Z).");
       return;
     }
-    showOnlineNotice(`Ring ${code} will go live next in Phase 4 (#38–#40)!`);
+    showAllocatedRoom(code, "Joining Ring", true);
+    showOnlineNotice(
+      `Ring ${code} validated — live WebSocket arena sync lands next in #40!`,
+    );
   });
 
   syncPlayerNameUI();
