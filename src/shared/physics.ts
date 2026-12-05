@@ -136,9 +136,9 @@ export const DEFAULT_PHYSICS_CONFIG: Readonly<PhysicsConfig> = Object.freeze({
   maxPullImpulse: 540,
   torqueScale: 0.55,
   offCenterLinearPenalty: 0.2,
-  dashCooldownSeconds: 0.35,
-  dashStaminaCost: 0.35,
-  staminaRegenPerSecond: 0.5,
+  dashCooldownSeconds: 0.75,
+  dashStaminaCost: 0.4,
+  staminaRegenPerSecond: 0.26,
   maxLinearSpeed: 900,
   maxAngularSpeed: 28,
   velocityEpsilon: 0.5,
@@ -1008,12 +1008,12 @@ export function stepWorld(
 
     if (body.dashCooldown > 0) {
       body.dashCooldown = Math.max(0, body.dashCooldown - dt);
+    } else if (body.stamina < 1) {
+      // Stamina pauses during the post-dash load cooldown so rapid dashes visibly drain the dial.
+      body.stamina = Math.min(1, body.stamina + config.staminaRegenPerSecond * dt);
     }
     if (body.grabCooldown > 0) {
       body.grabCooldown = Math.max(0, body.grabCooldown - dt);
-    }
-    if (body.stamina < 1) {
-      body.stamina = Math.min(1, body.stamina + config.staminaRegenPerSecond * dt);
     }
 
     body.x += body.vx * dt;
