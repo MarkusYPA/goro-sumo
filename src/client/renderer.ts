@@ -1,0 +1,620 @@
+import { ARENA_SIZE } from "../shared/constants";
+import type {
+  Body,
+  CollisionEvent,
+  PullResult,
+  Vec2,
+  WorldState,
+} from "../shared/physics";
+
+export interface ArenaTransform {
+  /** Canvas CSS width in pixels. */
+  cssWidth: number;
+  /** Canvas CSS height in pixels. */
+  cssHeight: number;
+  /** Pixel scale factor from logical arena units to CSS pixels. */
+  scale: number;
+  /** Center X of the ring in CSS pixels. */
+  centerX: number;
+  /** Center Y of the ring in CSS pixels. */
+  centerY: number;
+  /** Backing store pixel ratio (clamped for performance). */
+  dpr: number;
+}
+
+export interface AimOverlay {
+  bodyId: string;
+  preview: PullResult;
+}
+
+export interface ImpactFlash {
+  x: number;
+  y: number;
+  age: number;
+  maxAge: number;
+  strength: number;
+}
+
+export interface RenderOptions {
+  playerId: string;
+  aim: AimOverlay | null;
+  impacts: readonly ImpactFlash[];
+}
+
+export function computeArenaTransform(
+  cssWidth: number,
+  cssHeight: number,
+  dpr: number = 1,
+): ArenaTransform {
+  const safeW = Math.max(cssWidth, 1);
+  const safeH = Math.max(cssHeight, 1);
+  const scale = Math.min(safeW, safeH) / ARENA_SIZE;
+  return {
+    cssWidth: safeW,
+    cssHeight: safeH,
+    scale,
+    centerX: safeW / 2,
+    centerY: safeH / 2,
+    dpr: Math.min(Math.max(dpr, 1), 2),
+  };
+}
+
+export function screenToWorld(
+  screenX: number,
+  screenY: number,
+  transform: ArenaTransform,
+): Vec2 {
+  return {
+    x: (screenX - transform.centerX) / transform.scale,
+    y: (screenY - transform.centerY) / transform.scale,
+  };
+}
+
+export function worldToScreen(
+  worldX: number,
+  worldY: number,
+  transform: ArenaTransform,
+): Vec2 {
+  return {
+    x: transform.centerX + worldX * transform.scale,
+    y: transform.centerY + worldY * transform.scale,
+  };
+}
+
+export function syncCanvasSize(canvas: HTMLCanvasElement): ArenaTransform {
+  const rect = canvas.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cssWidth = Math.max(Math.round(rect.width), 1);
+  const cssHeight = Math.max(Math.round(rect.height), 1);
+  const targetWidth = Math.round(cssWidth * dpr);
+  const targetHeight = Math.round(cssHeight * dpr);
+
+  if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+  }
+
+  return computeArenaTransform(cssWidth, cssHeight, dpr);
+}
+
+export function createImpactFlash(event: CollisionEvent): ImpactFlash {
+  return {
+    x: event.contactX,
+    y: event.contactY,
+    age: 0,
+    maxAge: 0.24,
+    strength: Math.min(event.impactSpeed / 360, 1.25),
+  };
+}
+
+function drawDohyo(ctx: CanvasRenderingContext2D, ringRadius: number): void {
+  const half = ARENA_SIZE / 2;
+
+  // Outer dojo wooden floor
+  ctx.fillStyle = "#5c3b22";
+  ctx.fillRect(-half, -half, ARENA_SIZE, ARENA_SIZE);
+
+  // Subtle wood plank lines
+  ctx.strokeStyle = "rgba(35, 20, 10, 0.25)";
+  ctx.lineWidth = 2;
+  for (let y = -half + 40; y < half; y += 60) {
+    ctx.beginPath();
+    ctx.moveTo(-half, y);
+    ctx.lineTo(half, y);
+    ctx.stroke();
+  }
+
+  // Raised square clay dohyo platform
+  const pad = 26;
+  const matHalf = half - pad;
+  ctx.fillStyle = "#b58252";
+  ctx.fillRect(-matHalf, -matHalf, matHalf * 2, matHalf * 2);
+  ctx.strokeStyle = "#6e4222";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(-matHalf, -matHalf, matHalf * 2, matHalf * 2);
+
+  // Sand ring interior
+  const sandGrad = ctx.createRadialGradient(0, 0, 18, 0, 0, ringRadius);
+  sandGrad.addColorStop(0, "#f2d8aa");
+  sandGrad.addColorStop(0.82, "#dfb77b");
+  sandGrad.addColorStop(1, "#cfa060");
+  ctx.beginPath();
+  ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
+  ctx.fillStyle = sandGrad;
+  ctx.fill();
+
+  // Straw bale boundary (tawara)
+  ctx.beginPath();
+  ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
+  ctx.strokeStyle = "#c9973e";
+  ctx.lineWidth = 14;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
+  ctx.setLineDash([12, 10]);
+  ctx.strokeStyle = "#7a5318";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Center subtle clay mark
+  ctx.beginPath();
+  ctx.arc(0, 0, 5, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(122, 83, 24, 0.22)";
+  ctx.fill();
+
+  // Starting lines (shikiri-sen)
+  ctx.strokeStyle = "#fff7e6";
+  ctx.lineWidth = 5;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(-44, -36);
+  ctx.lineTo(-44, 36);
+  ctx.moveTo(44, -36);
+  ctx.lineTo(44, 36);
+  ctx.stroke();
+}
+
+function drawStaminaRing(
+  ctx: CanvasRenderingContext2D,
+  body: Body,
+  staminaCost: number,
+  cooldownDuration: number,
+): void {
+  const ringR = body.radius + 9;
+  const startAngle = -Math.PI / 2;
+  const onCooldown = body.dashCooldown > 0;
+  const canDash = !onCooldown && !body.outOfRing && body.stamina + 1e-6 >= staminaCost;
+
+  ctx.save();
+  ctx.translate(body.x, body.y);
+
+  // Track background
+  ctx.beginPath();
+  ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(24, 16, 10, 0.35)";
+  ctx.lineWidth = 4.5;
+  ctx.stroke();
+
+  // Stamina fill arc
+  if (body.stamina > 0.01) {
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR, startAngle, startAngle + Math.PI * 2 * body.stamina);
+    ctx.strokeStyle = canDash
+      ? "#34d399"
+      : onCooldown
+        ? "#f59e0b"
+        : "#f87171";
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = "round";
+    ctx.stroke();
+  }
+
+  // Cost threshold tick mark
+  const thresholdAngle = startAngle + Math.PI * 2 * staminaCost;
+  ctx.beginPath();
+  ctx.moveTo(Math.cos(thresholdAngle) * (ringR - 3.5), Math.sin(thresholdAngle) * (ringR - 3.5));
+  ctx.lineTo(Math.cos(thresholdAngle) * (ringR + 3.5), Math.sin(thresholdAngle) * (ringR + 3.5));
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.75)";
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Cooldown sweep indicator inside track
+  if (onCooldown && cooldownDuration > 0) {
+    const cdFrac = Math.min(body.dashCooldown / cooldownDuration, 1);
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR - 4.5, startAngle, startAngle + Math.PI * 2 * cdFrac);
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.85)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawWrestlerBody(
+  ctx: CanvasRenderingContext2D,
+  body: Body,
+  isPlayer: boolean,
+): void {
+  const r = body.radius;
+
+  ctx.save();
+  ctx.translate(body.x, body.y);
+  if (body.outOfRing) {
+    ctx.globalAlpha = 0.65;
+  }
+
+  // Ground shadow (unrotated so light stays top-down)
+  ctx.beginPath();
+  ctx.arc(0, 5, r, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+  ctx.fill();
+
+  ctx.rotate(body.angle);
+
+  // Subtle shoulder silhouette accents so spin reads effortlessly
+  ctx.beginPath();
+  ctx.arc(r * 0.12, -r * 0.62, r * 0.34, 0, Math.PI * 2);
+  ctx.arc(r * 0.12, r * 0.62, r * 0.34, 0, Math.PI * 2);
+  ctx.fillStyle = isPlayer ? "#ebb18a" : "#e2a984";
+  ctx.fill();
+
+  // Main circular body
+  const bodyGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, r * 0.1, 0, 0, r);
+  bodyGrad.addColorStop(0, isPlayer ? "#fbd0b0" : "#f2c3a2");
+  bodyGrad.addColorStop(1, isPlayer ? "#e4a47a" : "#d6946c");
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = bodyGrad;
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#5c3a21";
+  ctx.stroke();
+
+  // Mawashi (belt) wrapping back/sides
+  const mawashiColor = isPlayer ? "#d9463e" : "#2563eb";
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 4, Math.PI * 0.58, Math.PI * 1.42);
+  ctx.strokeStyle = mawashiColor;
+  ctx.lineWidth = 10;
+  ctx.lineCap = "round";
+  ctx.stroke();
+
+  // Mawashi center knot at the back (-X)
+  ctx.beginPath();
+  ctx.arc(-r + 4, 0, 5.5, 0, Math.PI * 2);
+  ctx.fillStyle = mawashiColor;
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "#451412";
+  ctx.stroke();
+
+  // Eyes facing forward (+X)
+  ctx.fillStyle = "#1f1a17";
+  ctx.beginPath();
+  ctx.arc(r * 0.44, -r * 0.23, 3.2, 0, Math.PI * 2);
+  ctx.arc(r * 0.44, r * 0.23, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Determined brows
+  ctx.strokeStyle = "#1f1a17";
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(r * 0.34, -r * 0.34);
+  ctx.lineTo(r * 0.54, -r * 0.18);
+  ctx.moveTo(r * 0.34, r * 0.34);
+  ctx.lineTo(r * 0.54, r * 0.18);
+  ctx.stroke();
+
+  // Topknot (chonmage) centered slightly toward front
+  ctx.beginPath();
+  ctx.ellipse(2, 0, r * 0.3, r * 0.2, 0, 0, Math.PI * 2);
+  ctx.fillStyle = "#1f1a17";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(-r * 0.22, 0, r * 0.16, 0, Math.PI * 2);
+  ctx.fillStyle = "#1f1a17";
+  ctx.fill();
+  // Hair tie
+  ctx.strokeStyle = "#f5efe6";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.12, -r * 0.12);
+  ctx.lineTo(-r * 0.12, r * 0.12);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawDummyBody(ctx: CanvasRenderingContext2D, body: Body): void {
+  const r = body.radius;
+
+  ctx.save();
+  ctx.translate(body.x, body.y);
+  if (body.outOfRing) {
+    ctx.globalAlpha = 0.6;
+  }
+
+  // Shadow
+  ctx.beginPath();
+  ctx.arc(0, 5, r, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(0, 0, 0, 0.24)";
+  ctx.fill();
+
+  ctx.rotate(body.angle);
+
+  // Woven straw/burlap dummy body
+  const fill =
+    body.kind === "post"
+      ? "#7c4a24"
+      : body.kind === "barrel"
+        ? "#6b4423"
+        : "#d9b46c";
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#5c3a21";
+  ctx.stroke();
+
+  // Rotation cross lines so spin on the dummy is unmistakably visible
+  ctx.strokeStyle = "rgba(92, 58, 33, 0.45)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.72, 0);
+  ctx.lineTo(r * 0.72, 0);
+  ctx.moveTo(0, -r * 0.72);
+  ctx.lineTo(0, r * 0.72);
+  ctx.stroke();
+
+  // Blue training sash on the rim
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 4, Math.PI * 0.65, Math.PI * 1.35);
+  ctx.strokeStyle = "#2563eb";
+  ctx.lineWidth = 9;
+  ctx.lineCap = "round";
+  ctx.stroke();
+
+  // Simple painted dummy target face (+X)
+  ctx.strokeStyle = "#3f2614";
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(r * 0.34, -r * 0.26);
+  ctx.lineTo(r * 0.48, -r * 0.14);
+  ctx.moveTo(r * 0.48, -r * 0.26);
+  ctx.lineTo(r * 0.34, -r * 0.14);
+  ctx.moveTo(r * 0.34, r * 0.14);
+  ctx.lineTo(r * 0.48, r * 0.26);
+  ctx.moveTo(r * 0.48, r * 0.14);
+  ctx.lineTo(r * 0.34, r * 0.26);
+  ctx.stroke();
+
+  // Center rope knot
+  ctx.beginPath();
+  ctx.arc(0, 0, 6, 0, Math.PI * 2);
+  ctx.fillStyle = "#8a5a2b";
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawAimOverlay(
+  ctx: CanvasRenderingContext2D,
+  body: Body,
+  preview: PullResult,
+): void {
+  const anchorX = body.x + preview.clampedAnchor.x;
+  const anchorY = body.y + preview.clampedAnchor.y;
+  const tipX = anchorX + preview.clampedPull.x;
+  const tipY = anchorY + preview.clampedPull.y;
+
+  const isReady = preview.applied;
+  const belowMin = preview.reason === "below_threshold";
+
+  // Color shifts from amber to fiery red as pull strength increases; muted when blocked
+  const primaryColor = isReady
+    ? preview.strength > 0.78
+      ? "#ef4444"
+      : preview.strength > 0.42
+        ? "#f97316"
+        : "#fbbf24"
+    : "rgba(248, 113, 113, 0.55)";
+
+  ctx.save();
+
+  // Lever-arm line from body center to clamped anchor point
+  if (Math.hypot(preview.clampedAnchor.x, preview.clampedAnchor.y) > 3) {
+    ctx.beginPath();
+    ctx.moveTo(body.x, body.y);
+    ctx.lineTo(anchorX, anchorY);
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.7)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Anchor dot on wrestler
+  ctx.beginPath();
+  ctx.arc(anchorX, anchorY, 6, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = primaryColor;
+  ctx.stroke();
+
+  if (belowMin) {
+    ctx.restore();
+    return;
+  }
+
+  const pullLen = Math.hypot(preview.clampedPull.x, preview.clampedPull.y);
+  if (pullLen > 1) {
+    const dirX = preview.clampedPull.x / pullLen;
+    const dirY = preview.clampedPull.y / pullLen;
+    const headLen = Math.min(18, 9 + preview.strength * 10);
+    const shaftEndX = tipX - dirX * (headLen * 0.65);
+    const shaftEndY = tipY - dirY * (headLen * 0.65);
+
+    // Outer dark halo for high contrast on bright sand
+    ctx.beginPath();
+    ctx.moveTo(anchorX, anchorY);
+    ctx.lineTo(shaftEndX, shaftEndY);
+    ctx.strokeStyle = "rgba(20, 12, 6, 0.45)";
+    ctx.lineWidth = 8.5;
+    ctx.lineCap = "round";
+    ctx.stroke();
+
+    // Force shaft
+    ctx.beginPath();
+    ctx.moveTo(anchorX, anchorY);
+    ctx.lineTo(shaftEndX, shaftEndY);
+    ctx.strokeStyle = primaryColor;
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.stroke();
+
+    // Arrowhead
+    const perpX = -dirY;
+    const perpY = dirX;
+    const headHalfW = headLen * 0.56;
+    ctx.beginPath();
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(
+      tipX - dirX * headLen + perpX * headHalfW,
+      tipY - dirY * headLen + perpY * headHalfW,
+    );
+    ctx.lineTo(
+      tipX - dirX * headLen - perpX * headHalfW,
+      tipY - dirY * headLen - perpY * headHalfW,
+    );
+    ctx.closePath();
+    ctx.fillStyle = primaryColor;
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "rgba(20, 12, 6, 0.55)";
+    ctx.stroke();
+
+    // Curved spin indicator around the wrestler when pulling off-center
+    if (preview.leverFraction >= 0.08 && Math.abs(preview.deltaAngularVelocity) > 0.25) {
+      const spinSign = Math.sign(preview.deltaAngularVelocity); // +1 = CW, -1 = CCW
+      const spinRadius = body.radius + 17;
+      const sweep = (0.35 + preview.leverFraction * preview.strength * 1.15) * spinSign;
+      const baseAngle = Math.atan2(preview.clampedAnchor.y, preview.clampedAnchor.x);
+      const endAngle = baseAngle + sweep;
+
+      ctx.beginPath();
+      ctx.arc(body.x, body.y, spinRadius, baseAngle, endAngle, spinSign < 0);
+      ctx.strokeStyle = isReady ? "#38bdf8" : "rgba(56, 189, 248, 0.45)";
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = "round";
+      ctx.stroke();
+
+      // Spin arrowhead at endAngle
+      const ex = body.x + Math.cos(endAngle) * spinRadius;
+      const ey = body.y + Math.sin(endAngle) * spinRadius;
+      const tangX = -Math.sin(endAngle) * spinSign;
+      const tangY = Math.cos(endAngle) * spinSign;
+      const radX = Math.cos(endAngle);
+      const radY = Math.sin(endAngle);
+      const sHead = 7;
+
+      ctx.beginPath();
+      ctx.moveTo(ex + tangX * 2, ey + tangY * 2);
+      ctx.lineTo(ex - tangX * sHead + radX * 4, ey - tangY * sHead + radY * 4);
+      ctx.lineTo(ex - tangX * sHead - radX * 4, ey - tangY * sHead - radY * 4);
+      ctx.closePath();
+      ctx.fillStyle = isReady ? "#38bdf8" : "rgba(56, 189, 248, 0.45)";
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawImpacts(
+  ctx: CanvasRenderingContext2D,
+  impacts: readonly ImpactFlash[],
+): void {
+  for (let i = 0; i < impacts.length; i++) {
+    const imp = impacts[i];
+    const t = Math.min(imp.age / imp.maxAge, 1);
+    const alpha = (1 - t) * 0.75;
+    const radius = 8 + t * (22 + imp.strength * 18);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(imp.x, imp.y, radius, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(255, 245, 210, ${alpha.toFixed(3)})`;
+    ctx.lineWidth = Math.max(1, (1 - t) * 4);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+export function renderWorld(
+  ctx: CanvasRenderingContext2D,
+  world: WorldState,
+  transform: ArenaTransform,
+  options: RenderOptions,
+): void {
+  ctx.save();
+  ctx.setTransform(transform.dpr, 0, 0, transform.dpr, 0, 0);
+  ctx.clearRect(0, 0, transform.cssWidth, transform.cssHeight);
+
+  // Move origin to ring center and scale logical units -> CSS pixels
+  ctx.translate(transform.centerX, transform.centerY);
+  ctx.scale(transform.scale, transform.scale);
+
+  drawDohyo(ctx, world.config.ringRadius);
+
+  // Draw stamina ring underneath player body
+  const player = world.bodies.find((b) => b.id === options.playerId);
+  if (player) {
+    drawStaminaRing(
+      ctx,
+      player,
+      world.config.dashStaminaCost,
+      world.config.dashCooldownSeconds,
+    );
+  }
+
+  // Draw all bodies
+  for (let i = 0; i < world.bodies.length; i++) {
+    const body = world.bodies[i];
+    if (body.kind === "wrestler") {
+      drawWrestlerBody(ctx, body, body.id === options.playerId);
+    } else {
+      drawDummyBody(ctx, body);
+    }
+  }
+
+  // Draw body labels
+  ctx.font = "700 12px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillStyle = "rgba(42, 24, 12, 0.82)";
+  for (let i = 0; i < world.bodies.length; i++) {
+    const body = world.bodies[i];
+    const label = body.id === options.playerId ? "YOU" : "DUMMY";
+    ctx.fillText(label, body.x, body.y + body.radius + 22);
+  }
+
+  // Collision impact rings
+  if (options.impacts.length > 0) {
+    drawImpacts(ctx, options.impacts);
+  }
+
+  // Live direct-pull aiming overlay
+  if (options.aim) {
+    const aimBody = world.bodies.find((b) => b.id === options.aim?.bodyId);
+    if (aimBody) {
+      drawAimOverlay(ctx, aimBody, options.aim.preview);
+    }
+  }
+
+  ctx.restore();
+}

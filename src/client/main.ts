@@ -1,128 +1,49 @@
 import {
-  ARENA_SIZE,
-  RING_RADIUS,
   START_OFFSET,
-  WRESTLER_RADIUS,
   type HealthResponse,
 } from "../shared/constants";
+import {
+  DEFAULT_PHYSICS_CONFIG,
+  applyPull,
+  createBody,
+  createWorld,
+  stepWorld,
+  type WorldState,
+} from "../shared/physics";
+import { DirectPullController } from "./input";
+import {
+  createImpactFlash,
+  renderWorld,
+  syncCanvasSize,
+  type ArenaTransform,
+  type ImpactFlash,
+} from "./renderer";
 
-function drawWrestler(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  facingAngle: number,
-  mawashiColor: string,
-  label: string,
-): void {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(facingAngle);
+const PLAYER_ID = "player";
+const DUMMY_ID = "dummy-1";
+const MAX_FRAME_DT = 0.05;
+const AUTO_RESET_DELAY_SECONDS = 1.25;
 
-  // Drop shadow
-  ctx.beginPath();
-  ctx.arc(0, 4, WRESTLER_RADIUS, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(0, 0, 0, 0.24)";
-  ctx.fill();
-
-  // Body
-  ctx.beginPath();
-  ctx.arc(0, 0, WRESTLER_RADIUS, 0, Math.PI * 2);
-  ctx.fillStyle = "#f4c29f";
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = "#5c3a21";
-  ctx.stroke();
-
-  // Mawashi (belt) band
-  ctx.beginPath();
-  ctx.arc(0, 0, WRESTLER_RADIUS - 3, Math.PI * 0.65, Math.PI * 1.35);
-  ctx.strokeStyle = mawashiColor;
-  ctx.lineWidth = 10;
-  ctx.lineCap = "round";
-  ctx.stroke();
-
-  // Topknot (chonmage) pointing forward
-  ctx.beginPath();
-  ctx.ellipse(4, 0, 11, 7, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "#1f1a17";
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(-6, 0, 6, 0, Math.PI * 2);
-  ctx.fillStyle = "#1f1a17";
-  ctx.fill();
-
-  ctx.restore();
-
-  // Small tag below wrestler
-  ctx.save();
-  ctx.font = "700 13px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#3f2614";
-  ctx.fillText(label, x, y + WRESTLER_RADIUS + 18);
-  ctx.restore();
-}
-
-function renderPreviewDohyo(canvas: HTMLCanvasElement): void {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = ARENA_SIZE * dpr;
-  canvas.height = ARENA_SIZE * dpr;
-  ctx.scale(dpr, dpr);
-
-  const cx = ARENA_SIZE / 2;
-  const cy = ARENA_SIZE / 2;
-
-  // Clay platform background
-  ctx.fillStyle = "#8a5a36";
-  ctx.fillRect(0, 0, ARENA_SIZE, ARENA_SIZE);
-
-  // Subtle square dohyo mat
-  const pad = 28;
-  ctx.fillStyle = "#b88454";
-  ctx.fillRect(pad, pad, ARENA_SIZE - pad * 2, ARENA_SIZE - pad * 2);
-  ctx.strokeStyle = "#6e4222";
-  ctx.lineWidth = 4;
-  ctx.strokeRect(pad, pad, ARENA_SIZE - pad * 2, ARENA_SIZE - pad * 2);
-
-  // Sand ring interior
-  const sandGrad = ctx.createRadialGradient(cx, cy, 20, cx, cy, RING_RADIUS);
-  sandGrad.addColorStop(0, "#efd3a2");
-  sandGrad.addColorStop(1, "#d9b073");
-  ctx.beginPath();
-  ctx.arc(cx, cy, RING_RADIUS, 0, Math.PI * 2);
-  ctx.fillStyle = sandGrad;
-  ctx.fill();
-
-  // Straw bale boundary (tawara)
-  ctx.beginPath();
-  ctx.arc(cx, cy, RING_RADIUS, 0, Math.PI * 2);
-  ctx.strokeStyle = "#c9973e";
-  ctx.lineWidth = 14;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(cx, cy, RING_RADIUS, 0, Math.PI * 2);
-  ctx.setLineDash([12, 10]);
-  ctx.strokeStyle = "#7a5318";
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // Starting lines (shikiri-sen)
-  ctx.strokeStyle = "#fff7e6";
-  ctx.lineWidth = 5;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(cx - 44, cy - 36);
-  ctx.lineTo(cx - 44, cy + 36);
-  ctx.moveTo(cx + 44, cy - 36);
-  ctx.lineTo(cx + 44, cy + 36);
-  ctx.stroke();
-
-  // Two placeholder wrestlers facing off
-  drawWrestler(ctx, cx - START_OFFSET, cy, 0, "#d9463e", "YOU");
-  drawWrestler(ctx, cx + START_OFFSET, cy, Math.PI, "#2563eb", "RIVAL");
+function createInitialWorld(): WorldState {
+  return createWorld([
+    createBody({
+      id: PLAYER_ID,
+      kind: "wrestler",
+      x: -START_OFFSET,
+      y: 0,
+      angle: 0,
+    }),
+    createBody({
+      id: DUMMY_ID,
+      kind: "dummy",
+      x: START_OFFSET,
+      y: 0,
+      angle: Math.PI,
+      mass: 1.05,
+      restitution: 0.5,
+      friction: 0.4,
+    }),
+  ]);
 }
 
 async function checkWorkerHealth(): Promise<void> {
@@ -135,28 +56,142 @@ async function checkWorkerHealth(): Promise<void> {
     const data = (await res.json()) as HealthResponse;
     if (!res.ok || !data.ok) {
       dot.className = "status-dot err";
-      text.textContent = `${data.app} (${data.env}) — API ok · D1 ${data.db.status}`;
+      text.textContent = `${data.env} · D1 ${data.db.status}`;
       return;
     }
 
     const dbLabel =
       data.db.status === "ok"
         ? data.db.schemaVersion
-          ? `D1 ok (v${data.db.schemaVersion})`
-          : "D1 ok (unmigrated)"
+          ? `D1 v${data.db.schemaVersion}`
+          : "D1 ok"
         : `D1 ${data.db.status}`;
 
     dot.className = "status-dot ok";
-    text.textContent = `${data.app} v${data.version} [${data.env}] — API ok · ${dbLabel}`;
-  } catch (err) {
+    text.textContent = `${data.env} · API ok · ${dbLabel}`;
+  } catch {
     dot.className = "status-dot err";
-    const msg = err instanceof Error ? err.message : "unreachable";
-    text.textContent = `Worker API error (${msg})`;
+    text.textContent = "API offline";
   }
+}
+
+function mountArena(canvas: HTMLCanvasElement): void {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const banner = document.getElementById("ringout-banner");
+  const resetBtn = document.getElementById("reset-btn");
+
+  let world = createInitialWorld();
+  let transform: ArenaTransform = syncCanvasSize(canvas);
+  let impacts: ImpactFlash[] = [];
+  let pendingResetTimer: number | null = null;
+  let accumulator = 0;
+  let lastFrameTime = performance.now();
+
+  const setBanner = (message: string | null): void => {
+    if (!banner) return;
+    if (!message) {
+      banner.textContent = "";
+      banner.classList.remove("visible");
+      return;
+    }
+    banner.textContent = message;
+    banner.classList.add("visible");
+  };
+
+  const resetRing = (): void => {
+    controller.cancel();
+    world = createInitialWorld();
+    impacts = [];
+    pendingResetTimer = null;
+    accumulator = 0;
+    setBanner(null);
+  };
+
+  const controller = new DirectPullController({
+    canvas,
+    getWorld: () => world,
+    getTransform: () => transform,
+    getControlledBodyId: () => PLAYER_ID,
+    onPull: (input) => {
+      applyPull(world, input);
+    },
+  });
+
+  // Prevent context menu on canvas (reserves right-click for Grab in #11).
+  canvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+  });
+
+  const handleResize = (): void => {
+    transform = syncCanvasSize(canvas);
+  };
+  window.addEventListener("resize", handleResize);
+  if (typeof ResizeObserver !== "undefined") {
+    const observer = new ResizeObserver(handleResize);
+    observer.observe(canvas);
+  }
+
+  resetBtn?.addEventListener("click", resetRing);
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "r" || e.key === "R") {
+      resetRing();
+    }
+  });
+
+  const fixedDt = DEFAULT_PHYSICS_CONFIG.fixedDt;
+
+  const frame = (now: number): void => {
+    const rawDt = Math.max(0, (now - lastFrameTime) / 1000);
+    lastFrameTime = now;
+    const frameDt = Math.min(rawDt, MAX_FRAME_DT);
+
+    accumulator += frameDt;
+    while (accumulator >= fixedDt) {
+      const step = stepWorld(world, fixedDt);
+      accumulator -= fixedDt;
+
+      for (let i = 0; i < step.collisions.length; i++) {
+        impacts.push(createImpactFlash(step.collisions[i]));
+      }
+
+      if (step.ringOuts.length > 0 && pendingResetTimer === null) {
+        const playerOut = step.ringOuts.some((r) => r.bodyId === PLAYER_ID);
+        setBanner(playerOut ? "RING OUT! Resetting…" : "DUMMY OUT! Nice throw!");
+        pendingResetTimer = AUTO_RESET_DELAY_SECONDS;
+      }
+    }
+
+    // Age collision impact rings
+    if (impacts.length > 0) {
+      impacts = impacts.filter((imp) => {
+        imp.age += frameDt;
+        return imp.age < imp.maxAge;
+      });
+    }
+
+    if (pendingResetTimer !== null) {
+      pendingResetTimer -= frameDt;
+      if (pendingResetTimer <= 0) {
+        resetRing();
+      }
+    }
+
+    renderWorld(ctx, world, transform, {
+      playerId: PLAYER_ID,
+      aim: controller.getAimOverlay(),
+      impacts,
+    });
+
+    requestAnimationFrame(frame);
+  };
+
+  requestAnimationFrame(frame);
 }
 
 const canvas = document.getElementById("dohyo");
 if (canvas instanceof HTMLCanvasElement) {
-  renderPreviewDohyo(canvas);
+  mountArena(canvas);
 }
 void checkWorkerHealth();
