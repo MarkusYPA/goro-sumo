@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  validatePin,
+  validatePassword,
   validateUsername,
   type ProfileAuthResponse,
   type ProfileErrorResponse,
@@ -141,25 +141,38 @@ describe("profile validation helpers", () => {
     expect(validateUsername("bad@name!").ok).toBe(false);
   });
 
-  it("validates 4-digit numeric PINs", () => {
-    expect(validatePin("0429")).toEqual({ ok: true, pin: "0429" });
-    expect(validatePin("123").ok).toBe(false);
-    expect(validatePin("12345").ok).toBe(false);
-    expect(validatePin("12ab").ok).toBe(false);
+  it("validates lax 4–32 character passwords without special character requirements", () => {
+    expect(validatePassword("sumo")).toEqual({ ok: true, password: "sumo" });
+    expect(validatePassword("mochi 123")).toEqual({ ok: true, password: "mochi 123" });
+    expect(validatePassword("abc").ok).toBe(false);
+    expect(validatePassword("    ").ok).toBe(false);
+    expect(validatePassword("a".repeat(33)).ok).toBe(false);
   });
 });
 
 describe("Worker /api/profile endpoints", () => {
-  it("registers a username without email, rejects duplicates case-insensitively, and hydrates /me", async () => {
+  it("requires a password on register, rejects duplicates case-insensitively, and hydrates /me", async () => {
     const db = createInMemoryProfileDb();
     const env = { APP_ENV: "preview", DB: db } as WorkerBindings;
+
+    // Missing password -> 400
+    const missingPwRes = await app.request(
+      "/api/profile/register",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "Yokozuna_1" }),
+      },
+      env,
+    );
+    expect(missingPwRes.status).toBe(400);
 
     const regRes = await app.request(
       "/api/profile/register",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: "Yokozuna_1" }),
+        body: JSON.stringify({ username: "Yokozuna_1", password: "sumopower" }),
       },
       env,
     );
@@ -169,7 +182,7 @@ describe("Worker /api/profile endpoints", () => {
     expect(regBody.ok).toBe(true);
     expect(regBody.token).toMatch(/^[0-9a-f]{64}$/);
     expect(regBody.profile.username).toBe("Yokozuna_1");
-    expect(regBody.profile.hasPin).toBe(false);
+    expect(regBody.profile.hasPassword).toBe(true);
 
     // Duplicate username with different casing -> 409 Conflict
     const dupRes = await app.request(
@@ -177,7 +190,7 @@ describe("Worker /api/profile endpoints", () => {
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: "yokozuna_1" }),
+        body: JSON.stringify({ username: "yokozuna_1", password: "otherpass" }),
       },
       env,
     );
@@ -201,7 +214,7 @@ describe("Worker /api/profile endpoints", () => {
     expect(unauthRes.status).toBe(401);
   });
 
-  it("supports adding a 4-digit PIN and signing in on another device", async () => {
+  it("supports signing in with password and updating password", async () => {
     const db = createInMemoryProfileDb();
     const env = { APP_ENV: "preview", DB: db } as WorkerBindings;
 
@@ -210,60 +223,31 @@ describe("Worker /api/profile endpoints", () => {
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: "ChankoChef" }),
+        body: JSON.stringify({ username: "ChankoChef", password: "nabe2026" }),
       },
       env,
     );
     const regBody = (await regRes.json()) as ProfileAuthResponse;
 
-    // Login fails before a PIN is set
-    const earlyLogin = await app.request(
+    // Wrong password fails
+    const badPwRes = await app.request(
       "/api/profile/login",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: "ChankoChef", pin: "2468" }),
+        body: JSON.stringify({ username: "chankochef", password: "wrongpass" }),
       },
       env,
     );
-    expect(earlyLogin.status).toBe(401);
+    expect(badPwRes.status).toBe(401);
 
-    // Set 4-digit PIN using authenticated session
-    const pinRes = await app.request(
-      "/api/profile/pin",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${regBody.token}`,
-        },
-        body: JSON.stringify({ pin: "2468" }),
-      },
-      env,
-    );
-    expect(pinRes.status).toBe(200);
-    const pinBody = (await pinRes.json()) as ProfileMeResponse;
-    expect(pinBody.profile.hasPin).toBe(true);
-
-    // Wrong PIN fails
-    const badPinRes = await app.request(
-      "/api/profile/login",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: "chankochef", pin: "9999" }),
-      },
-      env,
-    );
-    expect(badPinRes.status).toBe(401);
-
-    // Correct PIN signs in and issues a fresh session token
+    // Correct password signs in and issues a fresh session token
     const loginRes = await app.request(
       "/api/profile/login",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: "chankochef", pin: "2468" }),
+        body: JSON.stringify({ username: "chankochef", password: "nabe2026" }),
       },
       env,
     );
@@ -272,13 +256,43 @@ describe("Worker /api/profile endpoints", () => {
     expect(loginBody.profile.username).toBe("ChankoChef");
     expect(loginBody.token).not.toBe(regBody.token);
 
-    // New token works on /me
-    const newMeRes = await app.request(
-      "/api/profile/me",
-      { headers: { Authorization: `Bearer ${loginBody.token}` } },
+    // Update password using authenticated session
+    const updateRes = await app.request(
+      "/api/profile/password",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${loginBody.token}`,
+        },
+        body: JSON.stringify({ password: "newpass99" }),
+      },
       env,
     );
-    expect(newMeRes.status).toBe(200);
+    expect(updateRes.status).toBe(200);
+
+    // Old password now rejected, new password works
+    const oldPwLogin = await app.request(
+      "/api/profile/login",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "ChankoChef", password: "nabe2026" }),
+      },
+      env,
+    );
+    expect(oldPwLogin.status).toBe(401);
+
+    const newPwLogin = await app.request(
+      "/api/profile/login",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "ChankoChef", password: "newpass99" }),
+      },
+      env,
+    );
+    expect(newPwLogin.status).toBe(200);
   });
 
   it("returns 503 when D1 binding is unconfigured", async () => {
@@ -287,7 +301,7 @@ describe("Worker /api/profile endpoints", () => {
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: "SumoTest" }),
+        body: JSON.stringify({ username: "SumoTest", password: "testpass" }),
       },
       {} as WorkerBindings,
     );

@@ -2,10 +2,10 @@ import { sanitizeCustomization, type WrestlerCustomization } from "./customizati
 
 export const USERNAME_MIN_LENGTH = 2;
 export const USERNAME_MAX_LENGTH = 16;
-export const PIN_LENGTH = 4;
+export const PASSWORD_MIN_LENGTH = 4;
+export const PASSWORD_MAX_LENGTH = 32;
 
 const USERNAME_PATTERN = /^[A-Za-z0-9 _-]+$/;
-const PIN_PATTERN = /^\d{4}$/;
 
 export interface ProfileStats {
   cpuWins: number;
@@ -32,7 +32,7 @@ export const EMPTY_PROFILE_STATS: Readonly<ProfileStats> = Object.freeze({
 export interface UserProfile {
   id: string;
   username: string;
-  hasPin: boolean;
+  hasPassword: boolean;
   customization: WrestlerCustomization;
   stats: ProfileStats;
   createdAt: string;
@@ -40,17 +40,17 @@ export interface UserProfile {
 
 export interface RegisterProfileRequest {
   username: string;
-  pin?: string;
+  password: string;
   customization?: Partial<WrestlerCustomization>;
 }
 
 export interface LoginProfileRequest {
   username: string;
-  pin: string;
+  password: string;
 }
 
-export interface UpdatePinRequest {
-  pin: string;
+export interface UpdatePasswordRequest {
+  password: string;
 }
 
 export interface ProfileAuthResponse {
@@ -69,7 +69,7 @@ export interface ProfileErrorResponse {
   error: string;
   code:
     | "invalid_username"
-    | "invalid_pin"
+    | "invalid_password"
     | "username_taken"
     | "invalid_credentials"
     | "unauthorized"
@@ -82,8 +82,8 @@ export type UsernameValidationResult =
   | { ok: true; username: string; usernameLower: string }
   | { ok: false; error: string };
 
-export type PinValidationResult =
-  | { ok: true; pin: string }
+export type PasswordValidationResult =
+  | { ok: true; password: string }
   | { ok: false; error: string };
 
 /**
@@ -122,19 +122,32 @@ export function validateUsername(raw: unknown): UsernameValidationResult {
 }
 
 /**
- * Validate a 4-digit numeric PIN used for cross-device sign-in.
+ * Validate a wrestler password (4–32 characters, no special character requirements).
  */
-export function validatePin(raw: unknown): PinValidationResult {
+export function validatePassword(raw: unknown): PasswordValidationResult {
   if (typeof raw !== "string") {
-    return { ok: false, error: "PIN must be a 4-digit number." };
+    return { ok: false, error: "Password is required." };
   }
 
-  const trimmed = raw.trim();
-  if (!PIN_PATTERN.test(trimmed)) {
-    return { ok: false, error: "PIN must be exactly 4 digits (0–9)." };
+  if (raw.trim().length === 0) {
+    return { ok: false, error: "Password cannot be blank." };
   }
 
-  return { ok: true, pin: trimmed };
+  if (raw.length < PASSWORD_MIN_LENGTH) {
+    return {
+      ok: false,
+      error: `Password must be at least ${PASSWORD_MIN_LENGTH} characters.`,
+    };
+  }
+
+  if (raw.length > PASSWORD_MAX_LENGTH) {
+    return {
+      ok: false,
+      error: `Password must be at most ${PASSWORD_MAX_LENGTH} characters.`,
+    };
+  }
+
+  return { ok: true, password: raw };
 }
 
 /**

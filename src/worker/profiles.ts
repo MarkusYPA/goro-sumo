@@ -3,7 +3,7 @@ import { sanitizeCustomization } from "../shared/customization";
 import {
   EMPTY_PROFILE_STATS,
   parseCustomizationJson,
-  validatePin,
+  validatePassword,
   validateUsername,
   type ProfileAuthResponse,
   type ProfileErrorResponse,
@@ -13,7 +13,7 @@ import {
 import type { AppEnv } from "./index";
 
 const PBKDF2_ITERATIONS = 50_000;
-const PIN_HASH_PREFIX = "pbkdf2";
+const PASSWORD_HASH_PREFIX = "pbkdf2";
 
 export interface ProfileDbRow {
   id: string;
@@ -93,30 +93,33 @@ export async function hashSessionToken(token: string): Promise<string> {
   return bytesToHex(new Uint8Array(digest));
 }
 
-export async function hashPin(pin: string): Promise<string> {
+export async function hashPassword(password: string): Promise<string> {
   const salt = new Uint8Array(new ArrayBuffer(16));
   crypto.getRandomValues(salt);
-  const derived = await derivePinKey(pin, salt);
-  return `${PIN_HASH_PREFIX}$${bytesToHex(salt)}$${bytesToHex(derived)}`;
+  const derived = await derivePasswordKey(password, salt);
+  return `${PASSWORD_HASH_PREFIX}$${bytesToHex(salt)}$${bytesToHex(derived)}`;
 }
 
-export async function verifyPin(pin: string, storedHash: string): Promise<boolean> {
+export async function verifyPassword(
+  password: string,
+  storedHash: string,
+): Promise<boolean> {
   const parts = storedHash.split("$");
-  if (parts.length !== 3 || parts[0] !== PIN_HASH_PREFIX) return false;
+  if (parts.length !== 3 || parts[0] !== PASSWORD_HASH_PREFIX) return false;
   const salt = hexToBytes(parts[1]);
   const expected = hexToBytes(parts[2]);
   if (!salt || !expected) return false;
-  const derived = await derivePinKey(pin, salt);
+  const derived = await derivePasswordKey(password, salt);
   return constantTimeEqual(derived, expected);
 }
 
-async function derivePinKey(
-  pin: string,
+async function derivePasswordKey(
+  password: string,
   salt: Uint8Array<ArrayBuffer>,
 ): Promise<Uint8Array> {
   const keyMaterial = await crypto.subtle.importKey(
     "raw",
-    new TextEncoder().encode(pin),
+    new TextEncoder().encode(password),
     "PBKDF2",
     false,
     ["deriveBits"],
@@ -138,7 +141,7 @@ export function mapRowToProfile(row: ProfileDbRow): UserProfile {
   return {
     id: row.id,
     username: row.username,
-    hasPin: Boolean(row.pin_hash),
+    hasPassword: Boolean(row.pin_hash),
     customization: parseCustomizationJson(row.customization_json),
     stats: {
       cpuWins: row.cpu_wins ?? EMPTY_PROFILE_STATS.cpuWins,
@@ -193,11 +196,11 @@ export function createProfileRouter(): Hono<AppEnv> {
       return c.json(errorJson("db_unconfigured", "Database is not configured."), 503);
     }
 
-    let body: { username?: unknown; pin?: unknown; customization?: unknown };
+    let body: { username?: unknown; password?: unknown; customization?: unknown };
     try {
       body = (await c.req.json()) as {
         username?: unknown;
-        pin?: unknown;
+        password?: unknown;
         customization?: unknown;
       };
     } catch {
@@ -209,14 +212,12 @@ export function createProfileRouter(): Hono<AppEnv> {
       return c.json(errorJson("invalid_username", usernameCheck.error), 400);
     }
 
-    let pinHash: string | null = null;
-    if (body.pin !== undefined && body.pin !== null && String(body.pin).trim() !== "") {
-      const pinCheck = validatePin(String(body.pin));
-      if (!pinCheck.ok) {
-        return c.json(errorJson("invalid_pin", pinCheck.error), 400);
-      }
-      pinHash = await hashPin(pinCheck.pin);
+    const passwordCheck = validatePassword(body.password);
+    if (!passwordCheck.ok) {
+      return c.json(errorJson("invalid_password", passwordCheck.error), 400);
     }
+
+    const passwordHash = await hashPassword(passwordCheck.password);
 
     try {
       const existing = await db
@@ -228,7 +229,7 @@ export function createProfileRouter(): Hono<AppEnv> {
         return c.json(
           errorJson(
             "username_taken",
-            "That username is already claimed. Pick another or sign in with your PIN.",
+            "That username is already claimed. Pick another or sign in.",
           ),
           409,
         );
@@ -253,7 +254,7 @@ export function createProfileRouter(): Hono<AppEnv> {
             usernameCheck.username,
             usernameCheck.usernameLower,
             tokenHash,
-            pinHash,
+            passwordHash,
             customizationJson,
             nowIso,
             nowIso,
@@ -266,7 +267,7 @@ export function createProfileRouter(): Hono<AppEnv> {
       const profile: UserProfile = {
         id,
         username: usernameCheck.username,
-        hasPin: Boolean(pinHash),
+        hasPassword: true,
         customization,
         stats: { ...EMPTY_PROFILE_STATS },
         createdAt: nowIso,
@@ -297,13 +298,9 @@ export function createProfileRouter(): Hono<AppEnv> {
       return c.json(errorJson("db_unconfigured", "Database is not configured."), 503);
     }
 
-    let body: { username?: unknown; pin?: unknown; customization?: unknown };
+    let body: { username?: unknown; password?: unknown };
     try {
-      body = (await c.req.json()) as {
-        username?: unknown;
-        pin?: unknown;
-        customization?: unknown;
-      };
+      body = (await c.req.json()) as { username?: unknown; password?: unknown };
     } catch {
       return c.json(errorJson("invalid_body", "Request body must be valid JSON."), 400);
     }
@@ -313,9 +310,9 @@ export function createProfileRouter(): Hono<AppEnv> {
       return c.json(errorJson("invalid_username", usernameCheck.error), 400);
     }
 
-    const pinCheck = validatePin(body.pin);
-    if (!pinCheck.ok) {
-      return c.json(errorJson("invalid_pin", pinCheck.error), 400);
+    const passwordCheck = validatePassword(body.password);
+    if (!passwordCheck.ok) {
+      return c.json(errorJson("invalid_password", passwordCheck.error), 400);
     }
 
     try {
@@ -326,15 +323,15 @@ export function createProfileRouter(): Hono<AppEnv> {
 
       if (!row || !row.pin_hash) {
         return c.json(
-          errorJson("invalid_credentials", "Invalid username or PIN."),
+          errorJson("invalid_credentials", "Invalid username or password."),
           401,
         );
       }
 
-      const valid = await verifyPin(pinCheck.pin, row.pin_hash);
+      const valid = await verifyPassword(passwordCheck.password, row.pin_hash);
       if (!valid) {
         return c.json(
-          errorJson("invalid_credentials", "Invalid username or PIN."),
+          errorJson("invalid_credentials", "Invalid username or password."),
           401,
         );
       }
@@ -390,42 +387,42 @@ export function createProfileRouter(): Hono<AppEnv> {
     }
   });
 
-  router.post("/pin", async (c) => {
+  router.post("/password", async (c) => {
     const db = c.env?.DB;
     if (!db) {
       return c.json(errorJson("db_unconfigured", "Database is not configured."), 503);
     }
 
-    let body: { pin?: unknown };
+    let body: { password?: unknown };
     try {
-      body = (await c.req.json()) as { pin?: unknown };
+      body = (await c.req.json()) as { password?: unknown };
     } catch {
       return c.json(errorJson("invalid_body", "Request body must be valid JSON."), 400);
     }
 
-    const pinCheck = validatePin(body.pin);
-    if (!pinCheck.ok) {
-      return c.json(errorJson("invalid_pin", pinCheck.error), 400);
+    const passwordCheck = validatePassword(body.password);
+    if (!passwordCheck.ok) {
+      return c.json(errorJson("invalid_password", passwordCheck.error), 400);
     }
 
     try {
       const row = await authenticateRequest(db, c.req.header("Authorization"));
       if (!row) {
         return c.json(
-          errorJson("unauthorized", "Sign in to set or update your PIN."),
+          errorJson("unauthorized", "Sign in to set or update your password."),
           401,
         );
       }
 
-      const pinHash = await hashPin(pinCheck.pin);
+      const passwordHash = await hashPassword(passwordCheck.password);
       const nowIso = new Date().toISOString();
 
       await db
         .prepare("UPDATE profiles SET pin_hash = ?, updated_at = ? WHERE id = ?")
-        .bind(pinHash, nowIso, row.id)
+        .bind(passwordHash, nowIso, row.id)
         .run();
 
-      const updated: ProfileDbRow = { ...row, pin_hash: pinHash };
+      const updated: ProfileDbRow = { ...row, pin_hash: passwordHash };
       const payload: ProfileMeResponse = {
         ok: true,
         profile: mapRowToProfile(updated),
@@ -433,8 +430,8 @@ export function createProfileRouter(): Hono<AppEnv> {
       return c.json(payload, 200);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Database error";
-      console.error(JSON.stringify({ event: "profile_pin_error", message }));
-      return c.json(errorJson("db_error", "Could not update PIN right now."), 500);
+      console.error(JSON.stringify({ event: "profile_password_error", message }));
+      return c.json(errorJson("db_error", "Could not update password right now."), 500);
     }
   });
 

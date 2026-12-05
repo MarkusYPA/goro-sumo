@@ -45,7 +45,7 @@ Players land directly in a live ring where they can dash around and warm up whil
 
 ## 3. User Profiles, Customization & Stats (Cloudflare D1 SQLite)
 
-* **Zero-Friction Signup (No Email):** Pick a username → stored in D1 with a random session token in `localStorage` (optional 4-digit PIN to sign in on another device). Guests can jump straight into Practice/CPU and claim a username anytime.
+* **Zero-Friction Signup (No Email):** Pick a username and simple password (4–32 characters, no special requirements) → stored in D1 with a random session token in `localStorage`. Guests can jump straight into Practice/CPU and create a profile anytime.
 * **Character Customization:** *Mawashi* (belt) color, body tone, topknot style, natural hair color, and eye color — saved in D1 and visible to opponents online.
 * **Win / Loss Tracking:** Wins, losses, win streak, and ring-outs (split by vs. CPU and Online 2P) + Top Wrestlers leaderboard.
 
