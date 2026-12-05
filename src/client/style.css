@@ -374,6 +374,34 @@ body {
   border-color: var(--accent-gold);
 }
 
+.online-room-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.75rem;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.36);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+}
+
+.online-room-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #a7f3d0;
+}
+
+.online-room-code {
+  font-size: 1.65rem;
+  font-weight: 900;
+  letter-spacing: 0.28em;
+  padding-left: 0.28em;
+  color: #fff7e6;
+  text-shadow: 0 2px 0 #7c2d12;
+}
+
 .online-note {
   font-size: 0.76rem;
   color: #fde68a;
