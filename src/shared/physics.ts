@@ -90,7 +90,9 @@ export interface PhysicsConfig {
   offCenterLinearPenalty: number;
   /** Seconds between consecutive pulls. */
   dashCooldownSeconds: number;
-  /** Stamina consumed per dash in [0, 1]. */
+  /** Minimum stamina consumed by the shortest dash in [0, dashStaminaCost]. */
+  minDashStaminaCost: number;
+  /** Peak stamina consumed by a 100% full-power dash in [0, 1]. */
   dashStaminaCost: number;
   /** Stamina regenerated per second. */
   staminaRegenPerSecond: number;
@@ -137,6 +139,7 @@ export const DEFAULT_PHYSICS_CONFIG: Readonly<PhysicsConfig> = Object.freeze({
   torqueScale: 0.55,
   offCenterLinearPenalty: 0.2,
   dashCooldownSeconds: 0.75,
+  minDashStaminaCost: 0.1,
   dashStaminaCost: 0.4,
   staminaRegenPerSecond: 0.35,
   maxLinearSpeed: 900,
@@ -238,6 +241,8 @@ export interface PullResult {
   clampedPull: Vec2;
   /** Normalized pull magnitude in [0, 1]. */
   strength: number;
+  /** Stamina consumed by this pull (scales linearly with pull strength). */
+  staminaCost: number;
   /** Normalized perpendicular lever arm in [0, 1]. */
   leverFraction: number;
   linearImpulse: Vec2;
@@ -518,6 +523,18 @@ export function releaseGrab(world: WorldState, grabberId: string): boolean {
 }
 
 /**
+ * Compute proportional stamina cost for a pull of normalized strength in [0, 1].
+ */
+export function computeDashStaminaCost(
+  strength: number,
+  config: PhysicsConfig = DEFAULT_PHYSICS_CONFIG,
+): number {
+  const s = clamp(strength, 0, 1);
+  const minCost = clamp(config.minDashStaminaCost, 0, config.dashStaminaCost);
+  return minCost + (config.dashStaminaCost - minCost) * s;
+}
+
+/**
  * Compute the exact impulse & torque that a direct-pull would apply to a body,
  * without mutating state. Used both by `applyPull` and by the client aiming UI.
  */
@@ -537,6 +554,7 @@ export function computePullPreview(
     clampedAnchor,
     clampedPull,
     strength: 0,
+    staminaCost: 0,
     leverFraction: 0,
     linearImpulse: { x: 0, y: 0 },
     angularImpulse: 0,
@@ -557,6 +575,7 @@ export function computePullPreview(
 
   const clampedLen = Math.min(pullLen, config.maxPullDistance);
   const strength = clampedLen / config.maxPullDistance;
+  const staminaCost = computeDashStaminaCost(strength, config);
   const dirX = pullVector.x / pullLen;
   const dirY = pullVector.y / pullLen;
 
@@ -590,6 +609,7 @@ export function computePullPreview(
       clampedAnchor,
       clampedPull,
       strength,
+      staminaCost,
       leverFraction,
       linearImpulse,
       angularImpulse,
@@ -599,13 +619,14 @@ export function computePullPreview(
     };
   }
 
-  if (body.stamina + EPSILON < config.dashStaminaCost) {
+  if (body.stamina + EPSILON < staminaCost) {
     return {
       applied: false,
       reason: "insufficient_stamina",
       clampedAnchor,
       clampedPull,
       strength,
+      staminaCost,
       leverFraction,
       linearImpulse,
       angularImpulse,
@@ -620,6 +641,7 @@ export function computePullPreview(
     clampedAnchor,
     clampedPull,
     strength,
+    staminaCost,
     leverFraction,
     linearImpulse,
     angularImpulse,
@@ -641,6 +663,7 @@ export function applyPull(world: WorldState, input: PullInput): PullResult {
       clampedAnchor: { x: 0, y: 0 },
       clampedPull: { x: 0, y: 0 },
       strength: 0,
+      staminaCost: 0,
       leverFraction: 0,
       linearImpulse: { x: 0, y: 0 },
       angularImpulse: 0,
@@ -667,7 +690,7 @@ export function applyPull(world: WorldState, input: PullInput): PullResult {
   body.angularVelocity += preview.deltaAngularVelocity;
   clampBodySpeeds(body, world.config);
 
-  body.stamina = clamp(body.stamina - world.config.dashStaminaCost, 0, 1);
+  body.stamina = clamp(body.stamina - preview.staminaCost, 0, 1);
   body.dashCooldown = world.config.dashCooldownSeconds;
 
   return preview;

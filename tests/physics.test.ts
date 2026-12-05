@@ -204,12 +204,13 @@ describe("Sumo Superdash 2D Physics Engine", () => {
       const p1 = findBody(world, "p1")!;
       const dt = world.config.fixedDt;
 
-      // Dash 1: stamina drops to 1 - 0.40 = 0.60
+      // Dash 1 (full power): stamina drops to 1 - dashStaminaCost (0.60)
+      const fullPull = world.config.maxPullDistance;
       expect(
         applyPull(world, {
           bodyId: "p1",
           anchorOffset: { x: 0, y: 0 },
-          pullVector: { x: 100, y: 0 },
+          pullVector: { x: fullPull, y: 0 },
         }).applied,
       ).toBe(true);
       const afterFirst = p1.stamina;
@@ -223,7 +224,7 @@ describe("Sumo Superdash 2D Physics Engine", () => {
       expect(p1.dashCooldown).toBeGreaterThan(0);
       expect(p1.stamina).toBeCloseTo(afterFirst, 5);
 
-      // Finish dashCooldown cleanly and immediately fire Dash 2
+      // Finish dashCooldown cleanly and immediately fire Dash 2 (full power)
       while (p1.dashCooldown > 0) {
         stepWorld(world, dt);
       }
@@ -231,24 +232,68 @@ describe("Sumo Superdash 2D Physics Engine", () => {
         applyPull(world, {
           bodyId: "p1",
           anchorOffset: { x: 0, y: 0 },
-          pullVector: { x: -100, y: 0 },
+          pullVector: { x: -fullPull, y: 0 },
         }).applied,
       ).toBe(true);
 
-      // Two consecutive dashes drain stamina clearly below dashStaminaCost (into red exhausted zone)
+      // Two consecutive full dashes drain stamina clearly below dashStaminaCost
       expect(p1.stamina).toBeLessThan(world.config.dashStaminaCost);
 
-      // Even right after Dash 2's cooldown ends, a 3rd dash is gated by insufficient_stamina
+      // Even right after Dash 2's cooldown ends, a 3rd full-power dash is gated by insufficient_stamina
       while (p1.dashCooldown > 0) {
         stepWorld(world, dt);
       }
       const thirdBlocked = applyPull(world, {
         bodyId: "p1",
         anchorOffset: { x: 0, y: 0 },
-        pullVector: { x: 100, y: 0 },
+        pullVector: { x: fullPull, y: 0 },
       });
       expect(thirdBlocked.applied).toBe(false);
       expect(thirdBlocked.reason).toBe("insufficient_stamina");
+    });
+
+    it("scales stamina depletion proportionally with pull strength and allows short dashes at low stamina", () => {
+      const worldShort = createWorld([createBody({ id: "p1" })]);
+      const worldFull = createWorld([createBody({ id: "p1" })]);
+
+      const shortPull = applyPull(worldShort, {
+        bodyId: "p1",
+        anchorOffset: { x: 0, y: 0 },
+        pullVector: { x: worldShort.config.maxPullDistance * 0.2, y: 0 },
+      });
+      const fullPull = applyPull(worldFull, {
+        bodyId: "p1",
+        anchorOffset: { x: 0, y: 0 },
+        pullVector: { x: worldFull.config.maxPullDistance, y: 0 },
+      });
+
+      expect(shortPull.applied).toBe(true);
+      expect(fullPull.applied).toBe(true);
+      expect(shortPull.staminaCost).toBeLessThan(fullPull.staminaCost * 0.5);
+      expect(findBody(worldShort, "p1")!.stamina).toBeGreaterThan(
+        findBody(worldFull, "p1")!.stamina,
+      );
+
+      // At 0.22 stamina: full pull (cost 0.40) is blocked, but a short nudge (cost ~0.16) succeeds!
+      const p1 = findBody(worldFull, "p1")!;
+      p1.dashCooldown = 0;
+      p1.stamina = 0.22;
+
+      const blockedFull = applyPull(worldFull, {
+        bodyId: "p1",
+        anchorOffset: { x: 0, y: 0 },
+        pullVector: { x: worldFull.config.maxPullDistance, y: 0 },
+      });
+      expect(blockedFull.applied).toBe(false);
+      expect(blockedFull.reason).toBe("insufficient_stamina");
+
+      const allowedShort = applyPull(worldFull, {
+        bodyId: "p1",
+        anchorOffset: { x: 0, y: 0 },
+        pullVector: { x: worldFull.config.maxPullDistance * 0.2, y: 0 },
+      });
+      expect(allowedShort.applied).toBe(true);
+      expect(p1.stamina).toBeCloseTo(0.22 - allowedShort.staminaCost, 5);
     });
 
     it("smoothly damps linear and angular velocity to an exact stop", () => {

@@ -115,23 +115,23 @@ export const BOT_TUNING: Readonly<Record<BotDifficulty, Readonly<BotTuning>>> = 
     spinChargeChance: 0.22,
     grabChance: 0.45,
     throwReleaseOutwardSpeed: 135,
-    attackStaminaThreshold: 0.55,
+    attackStaminaThreshold: 0.48,
   }),
   hard: Object.freeze({
-    decisionIntervalMin: 0.35,
-    decisionIntervalMax: 0.55,
+    decisionIntervalMin: 0.32,
+    decisionIntervalMax: 0.5,
     urgentInterval: 0.06,
     aimJitterRad: 0.03,
-    minPower: 0.76,
-    maxPower: 0.94,
+    minPower: 0.74,
+    maxPower: 0.96,
     edgeDangerFraction: 0.58,
     edgeLookaheadSeconds: 0.36,
     targetLeadSeconds: 0.22,
     outwardFlankBias: 0.7,
-    spinChargeChance: 0.28,
+    spinChargeChance: 0.16,
     grabChance: 0.75,
     throwReleaseOutwardSpeed: 150,
-    attackStaminaThreshold: 0.74,
+    attackStaminaThreshold: 0.44,
   }),
 });
 
@@ -346,7 +346,7 @@ function runBotDecision(
     if (
       botState.decisionTimer <= 0 &&
       bot.dashCooldown <= 0 &&
-      bot.stamina + 1e-6 >= cfg.dashStaminaCost
+      bot.stamina + 1e-6 >= cfg.minDashStaminaCost + (cfg.dashStaminaCost - cfg.minDashStaminaCost) * 0.45
     ) {
       // Aim back to ring center; on Medium/Hard sidestep slightly if opponent blocks center.
       let recoverDir = normalize(-bot.x, -bot.y);
@@ -364,7 +364,12 @@ function runBotDecision(
       const jitter = randRange(botState.rng, -tuning.aimJitterRad * 0.6, tuning.aimJitterRad * 0.6);
       const finalDir = rotateVec(recoverDir, jitter);
       const urgency = Math.min(1, Math.max(0.72, predDist / ringR));
-      const pullMag = cfg.maxPullDistance * urgency;
+      const costSpan = Math.max(cfg.dashStaminaCost - cfg.minDashStaminaCost, 1e-6);
+      const maxAffordableStrength = Math.min(
+        1,
+        Math.max(0.45, (bot.stamina - cfg.minDashStaminaCost) / costSpan),
+      );
+      const pullMag = cfg.maxPullDistance * Math.min(urgency, maxAffordableStrength);
       const pullInput: PullInput = {
         bodyId: bot.id,
         anchorOffset: { x: 0, y: 0 },
@@ -391,7 +396,7 @@ function runBotDecision(
       botState.grabCheckTimer = 0.22;
       const plantedSafely = botDist < ringR * 0.64;
       const hasWhipStamina = bot.stamina >= cfg.dashStaminaCost;
-      const oppVulnerable = oppDist >= ringR * 0.3 || botState.difficulty === "hard";
+      const oppVulnerable = oppDist >= ringR * 0.32;
       if (plantedSafely && hasWhipStamina && oppVulnerable && botState.rng() < tuning.grabChance) {
         const started = executors.grab(bot.id);
         if (started) {
@@ -443,9 +448,19 @@ function runBotDecision(
       ? 0.72
       : tuning.maxPower;
 
+  // Smart stamina economy on Hard: use a cheaper short closing/positioning nudge when
+  // far apart in neutral, and save heavier full-power thrusts for clashes and edge finishes.
+  const isNeutralReposition =
+    botState.difficulty === "hard" &&
+    !oppNearEdge &&
+    distToOpp > bot.radius * 4.4 &&
+    bot.stamina < 0.72;
+
   const rawPower = oppNearEdge
-    ? randRange(botState.rng, Math.max(tuning.minPower, 0.78), tuning.maxPower)
-    : randRange(botState.rng, tuning.minPower, tuning.maxPower);
+    ? randRange(botState.rng, Math.max(tuning.minPower, 0.84), Math.max(tuning.maxPower, 0.98))
+    : isNeutralReposition
+      ? randRange(botState.rng, 0.42, 0.58)
+      : randRange(botState.rng, tuning.minPower, tuning.maxPower);
   const pullMag = cfg.maxPullDistance * Math.min(rawPower, safetyCap);
 
   // Optionally add a controlled off-center spin lever on close-range clashes.

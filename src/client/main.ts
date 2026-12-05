@@ -949,6 +949,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
                 clampedAnchor: { x: 0, y: 0 },
                 clampedPull: { x: 0, y: 0 },
                 strength: ev.strength,
+                staminaCost: 0,
                 leverFraction: ev.leverFraction,
                 linearImpulse: { x: 0, y: 0 },
                 angularImpulse: 0,
