@@ -1,3 +1,10 @@
+import {
+  BOT_DIFFICULTIES,
+  createBotState,
+  resetBotState,
+  stepMatchBot,
+  type BotDifficulty,
+} from "../shared/bot";
 import type { HealthResponse } from "../shared/constants";
 import {
   DOJO_PLAYER_ID,
@@ -38,6 +45,7 @@ import {
   syncCanvasSize,
   type ArenaTransform,
   type ImpactFlash,
+  type WrestlerStyle,
 } from "./renderer";
 
 type GameMode = "dojo" | "cpu";
@@ -46,6 +54,39 @@ const MAX_FRAME_DT = 0.05;
 const AUTO_RESET_DELAY_SECONDS = 1.25;
 const PARTIAL_BANNER_SECONDS = 1.1;
 const HINT_STORAGE_KEY = "sumo-superdash:hint-dismissed";
+const DIFFICULTY_STORAGE_KEY = "sumo-superdash:cpu-difficulty";
+
+const CPU_STYLES: Readonly<Record<BotDifficulty, WrestlerStyle>> = Object.freeze({
+  easy: {
+    mawashiColor: "#2563eb",
+  },
+  medium: {
+    mawashiColor: "#7c3aed",
+    mawashiTrimColor: "#e2e8f0",
+    headbandColor: "#e2e8f0",
+  },
+  hard: {
+    mawashiColor: "#1e293b",
+    mawashiTrimColor: "#fbbf24",
+    headbandColor: "#fbbf24",
+  },
+});
+
+function loadSavedDifficulty(): BotDifficulty {
+  try {
+    const saved = window.localStorage.getItem(DIFFICULTY_STORAGE_KEY);
+    if (saved === "easy" || saved === "medium" || saved === "hard") {
+      return saved;
+    }
+  } catch {
+    // Ignore storage failures.
+  }
+  return "medium";
+}
+
+function getDifficultyBadge(difficulty: BotDifficulty): string {
+  return BOT_DIFFICULTIES.find((d) => d.id === difficulty)?.badge ?? "CPU";
+}
 
 async function checkWorkerHealth(): Promise<void> {
   const dot = document.getElementById("status-dot");
@@ -138,7 +179,9 @@ function mountArena(canvas: HTMLCanvasElement): void {
   const modeDojoBtn = document.getElementById("mode-dojo");
   const modeCpuBtn = document.getElementById("mode-cpu");
   const dojoBar = document.getElementById("dojo-bar");
-  const matchHud = document.getElementById("match-hud");
+  const cpuPanel = document.getElementById("cpu-panel");
+  const difficultyBar = document.getElementById("difficulty-bar");
+  const cpuMawashiDot = document.getElementById("cpu-mawashi-dot");
   const p1Pips = document.getElementById("p1-pips");
   const p2Pips = document.getElementById("p2-pips");
   const roundBadge = document.getElementById("round-badge");
@@ -160,8 +203,14 @@ function mountArena(canvas: HTMLCanvasElement): void {
 
   let mode: GameMode = "dojo";
   let activePreset: DojoPresetId = "one-dummy";
+  let cpuDifficulty: BotDifficulty = loadSavedDifficulty();
   let dojoWorld: WorldState = createDojoWorld(activePreset);
   const match: MatchState = createMatchState();
+  const cpuBot = createBotState({
+    difficulty: cpuDifficulty,
+    botId: MATCH_OPPONENT_ID,
+    opponentId: MATCH_PLAYER_ID,
+  });
 
   let transform: ArenaTransform = syncCanvasSize(canvas);
   let impacts: ImpactFlash[] = [];
@@ -261,12 +310,52 @@ function mountArena(canvas: HTMLCanvasElement): void {
   const restartCpuMatch = (): void => {
     controller.cancel();
     resetMatch(match);
+    resetBotState(cpuBot, cpuDifficulty);
     impacts = [];
     accumulator = 0;
     setBanner(null);
+    syncDifficultyUI();
     syncMatchHudUI();
     syncCountdownUI();
   };
+
+  const difficultyButtons = new Map<BotDifficulty, HTMLButtonElement>();
+  const syncDifficultyUI = (): void => {
+    for (const [id, btn] of difficultyButtons) {
+      const isActive = id === cpuDifficulty;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-pressed", String(isActive));
+    }
+    if (cpuMawashiDot) {
+      cpuMawashiDot.dataset.difficulty = cpuDifficulty;
+    }
+  };
+
+  const setCpuDifficulty = (next: BotDifficulty): void => {
+    if (cpuDifficulty === next) return;
+    cpuDifficulty = next;
+    try {
+      window.localStorage.setItem(DIFFICULTY_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage failures.
+    }
+    restartCpuMatch();
+  };
+
+  if (difficultyBar) {
+    for (const info of BOT_DIFFICULTIES) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "difficulty-btn";
+      btn.dataset.difficulty = info.id;
+      btn.textContent = info.shortLabel;
+      btn.title = info.description;
+      btn.addEventListener("click", () => setCpuDifficulty(info.id));
+      difficultyBar.appendChild(btn);
+      difficultyButtons.set(info.id, btn);
+    }
+    syncDifficultyUI();
+  }
 
   const setMode = (nextMode: GameMode): void => {
     if (mode === nextMode) return;
@@ -284,7 +373,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
     modeCpuBtn?.setAttribute("aria-selected", String(!isDojo));
 
     dojoBar?.classList.toggle("hidden", !isDojo);
-    matchHud?.classList.toggle("hidden", isDojo);
+    cpuPanel?.classList.toggle("hidden", isDojo);
 
     if (resetBtn) {
       resetBtn.textContent = isDojo ? "Reset Ring" : "Restart Match";
@@ -497,6 +586,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
           }
         }
       } else {
+        stepMatchBot(match, cpuBot, fixedDt);
         const matchStep = stepMatch(match, fixedDt);
 
         if (matchStep.step) {
@@ -508,6 +598,9 @@ function mountArena(canvas: HTMLCanvasElement): void {
         if (matchStep.phaseChanged) {
           if (match.phase !== "playing") {
             controller.cancel();
+          }
+          if (match.phase === "countdown") {
+            resetBotState(cpuBot, cpuDifficulty);
           }
           if (match.phase === "round_over" && matchStep.roundFinished) {
             setBanner(formatRoundBanner(matchStep.roundFinished));
@@ -561,7 +654,16 @@ function mountArena(canvas: HTMLCanvasElement): void {
       grabbableTargetId,
       bodyLabels:
         mode === "cpu"
-          ? { [MATCH_PLAYER_ID]: "YOU", [MATCH_OPPONENT_ID]: "CPU" }
+          ? {
+              [MATCH_PLAYER_ID]: "YOU",
+              [MATCH_OPPONENT_ID]: getDifficultyBadge(cpuDifficulty),
+            }
+          : undefined,
+      bodyStyles:
+        mode === "cpu"
+          ? {
+              [MATCH_OPPONENT_ID]: CPU_STYLES[cpuDifficulty],
+            }
           : undefined,
     });
 

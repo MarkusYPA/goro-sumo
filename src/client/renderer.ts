@@ -37,12 +37,19 @@ export interface ImpactFlash {
   strength: number;
 }
 
+export interface WrestlerStyle {
+  mawashiColor: string;
+  mawashiTrimColor?: string;
+  headbandColor?: string;
+}
+
 export interface RenderOptions {
   playerId: string;
   aim: AimOverlay | null;
   impacts: readonly ImpactFlash[];
   grabbableTargetId?: string | null;
   bodyLabels?: Readonly<Record<string, string>>;
+  bodyStyles?: Readonly<Record<string, WrestlerStyle>>;
 }
 
 export function computeArenaTransform(
@@ -241,6 +248,7 @@ function drawWrestlerBody(
   ctx: CanvasRenderingContext2D,
   body: Body,
   isPlayer: boolean,
+  style?: WrestlerStyle,
 ): void {
   const r = body.radius;
 
@@ -278,7 +286,7 @@ function drawWrestlerBody(
   ctx.stroke();
 
   // Mawashi (belt) wrapping back/sides
-  const mawashiColor = isPlayer ? "#d9463e" : "#2563eb";
+  const mawashiColor = style?.mawashiColor ?? (isPlayer ? "#d9463e" : "#2563eb");
   ctx.beginPath();
   ctx.arc(0, 0, r - 4, Math.PI * 0.58, Math.PI * 1.42);
   ctx.strokeStyle = mawashiColor;
@@ -286,14 +294,33 @@ function drawWrestlerBody(
   ctx.lineCap = "round";
   ctx.stroke();
 
+  if (style?.mawashiTrimColor) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 4, Math.PI * 0.64, Math.PI * 1.36);
+    ctx.strokeStyle = style.mawashiTrimColor;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = "round";
+    ctx.stroke();
+  }
+
   // Mawashi center knot at the back (-X)
   ctx.beginPath();
   ctx.arc(-r + 4, 0, 5.5, 0, Math.PI * 2);
   ctx.fillStyle = mawashiColor;
   ctx.fill();
   ctx.lineWidth = 1.5;
-  ctx.strokeStyle = "#451412";
+  ctx.strokeStyle = style?.mawashiTrimColor ?? "#451412";
   ctx.stroke();
+
+  // Optional hachimaki headband for higher-tier rivals / customization
+  if (style?.headbandColor) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 6.5, -Math.PI * 0.34, Math.PI * 0.34);
+    ctx.strokeStyle = style.headbandColor;
+    ctx.lineWidth = 4;
+    ctx.lineCap = "round";
+    ctx.stroke();
+  }
 
   // Eyes facing forward (+X)
   ctx.fillStyle = "#1f1a17";
@@ -834,7 +861,12 @@ export function renderWorld(
   for (let i = 0; i < world.bodies.length; i++) {
     const body = world.bodies[i];
     if (body.kind === "wrestler") {
-      drawWrestlerBody(ctx, body, body.id === options.playerId);
+      drawWrestlerBody(
+        ctx,
+        body,
+        body.id === options.playerId,
+        options.bodyStyles?.[body.id],
+      );
     } else if (body.kind === "barrel") {
       drawBarrelBody(ctx, body);
     } else if (body.kind === "post") {
