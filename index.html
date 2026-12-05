@@ -10,83 +10,171 @@
     <link rel="stylesheet" href="/src/client/style.css" />
   </head>
   <body>
-    <main class="shell">
-      <header class="top-bar">
-        <div class="brand-row">
-          <h1>SUMO SUPERDASH</h1>
-
-          <div class="mode-switcher" role="tablist" aria-label="Game mode">
-            <button
-              type="button"
-              role="tab"
-              class="mode-btn active"
-              id="mode-dojo"
-              aria-selected="true"
-            >
-              Practice Dojo
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="mode-btn"
-              id="mode-cpu"
-              aria-selected="false"
-            >
-              1P vs. CPU
-            </button>
+    <!-- ================= HOME SCREEN / MAIN MENU ================= -->
+    <section class="home-screen" id="home-screen" aria-label="Main Menu">
+      <div class="home-container">
+        <header class="home-header">
+          <div class="home-brand">
+            <h1>SUMO SUPERDASH</h1>
+            <p class="home-tagline">Top-Down Physics Sumo Wrestling</p>
           </div>
+          <button
+            type="button"
+            class="btn-icon"
+            data-sound-toggle
+            aria-pressed="false"
+            aria-label="Mute sound effects"
+            title="Sound effects on (click to mute)"
+          >
+            <svg class="icon-sound-on" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"></polygon>
+              <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+              <path d="M19 5a9.5 9.5 0 0 1 0 14"></path>
+            </svg>
+            <svg class="icon-sound-off hidden" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"></polygon>
+              <line x1="22" y1="9" x2="16" y2="15"></line>
+              <line x1="16" y1="9" x2="22" y2="15"></line>
+            </svg>
+          </button>
+        </header>
+
+        <!-- Wrestler Profile & Customization Card -->
+        <section class="home-profile-card" aria-label="Your Wrestler">
+          <canvas
+            id="home-wrestler-preview"
+            width="92"
+            height="92"
+            aria-label="Your customized wrestler preview"
+          ></canvas>
+
+          <div class="home-profile-info">
+            <div class="home-profile-heading">
+              <strong class="home-profile-name" id="home-profile-name">Guest</strong>
+              <span class="home-profile-badge" id="home-profile-badge">Guest</span>
+            </div>
+            <p class="home-profile-sub" id="home-profile-sub">
+              Jump right in as Guest, or create a profile to save your look and leaderboard record.
+            </p>
+            <div class="home-profile-actions">
+              <button type="button" class="btn-secondary btn-compact" id="customize-btn">
+                Customize
+              </button>
+              <button type="button" class="btn-secondary btn-compact" id="leaderboard-btn">
+                Leaderboard
+              </button>
+              <button type="button" class="btn-primary btn-compact" id="home-signin-btn">
+                Sign In / Create Profile
+              </button>
+              <button type="button" class="btn-secondary btn-compact hidden" id="profile-btn">
+                Profile
+              </button>
+              <button type="button" class="btn-ghost btn-compact hidden" id="home-signout-btn">
+                Sign Out
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Choose How to Play -->
+        <section class="home-modes" aria-label="Choose how to play">
+          <div class="mode-card mode-card-cpu">
+            <div class="mode-card-top">
+              <h2>1P vs. CPU</h2>
+              <span class="mode-tag">Best of 3</span>
+            </div>
+            <p class="mode-card-desc">
+              Battle a physics-driven CPU rikishi that obeys the same stamina, spin, and belt-throw rules.
+            </p>
+            <div class="mode-card-controls">
+              <div class="difficulty-row">
+                <span class="difficulty-label">Level:</span>
+                <nav
+                  class="difficulty-bar"
+                  id="home-difficulty-bar"
+                  aria-label="Choose CPU difficulty"
+                ></nav>
+              </div>
+              <button type="button" class="btn-primary mode-cta" id="play-cpu-btn">
+                Fight CPU
+              </button>
+            </div>
+          </div>
+
+          <div class="mode-card mode-card-online">
+            <div class="mode-card-top">
+              <h2>Online 2P</h2>
+              <span class="mode-tag mode-tag-online">Phase 4</span>
+            </div>
+            <p class="mode-card-desc">
+              Real-time 1v1 bouts with a live warm-up ring, random Quick Match, or 4-letter Private Ring codes.
+            </p>
+            <div class="online-actions">
+              <button type="button" class="btn-primary btn-compact" id="online-quick-btn">
+                Quick Match
+              </button>
+              <button type="button" class="btn-secondary btn-compact" id="online-private-btn">
+                Invite Friend
+              </button>
+            </div>
+            <form class="online-join-form" id="online-join-form" novalidate>
+              <input
+                type="text"
+                id="online-code-input"
+                maxlength="4"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="4-letter code"
+                aria-label="Enter 4-letter room code"
+              />
+              <button type="submit" class="btn-secondary btn-compact">Join Ring</button>
+            </form>
+            <p class="online-note hidden" id="online-status-note" role="status"></p>
+          </div>
+
+          <div class="mode-card mode-card-dojo">
+            <div class="mode-card-top">
+              <h2>Practice Dojo</h2>
+              <span class="mode-tag">Solo</span>
+            </div>
+            <p class="mode-card-desc">
+              Train center charges, off-center spins, and grab throws against dummies, barrels, and a teppo post.
+            </p>
+            <div class="mode-card-controls">
+              <button type="button" class="btn-secondary mode-cta" id="play-dojo-btn">
+                Enter Dojo
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <footer class="home-footer">
+          <div class="status-badge" id="status-bar" aria-live="polite">
+            <span class="status-dot" id="status-dot"></span>
+            <span id="status-text">Checking API&hellip;</span>
+          </div>
+          <span class="home-controls-tip">
+            Drag wrestler to dash &middot; Edge drag to spin &middot; Right-click / Space / GRAB to belt-throw
+          </span>
+        </footer>
+      </div>
+    </section>
+
+    <!-- ================= IN-GAME ARENA SCREEN ================= -->
+    <main class="shell arena-screen hidden" id="arena-screen">
+      <header class="top-bar">
+        <div class="arena-nav-row">
+          <button type="button" class="btn-back" id="back-to-menu-btn" title="Back to Main Menu">
+            &larr; Menu
+          </button>
+
+          <span class="arena-mode-title" id="arena-mode-title">PRACTICE DOJO</span>
 
           <div class="header-icons">
             <button
               type="button"
-              class="btn-profile"
-              id="profile-btn"
-              title="Playing as Guest (click to claim a username or sign in)"
-            >
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="8" r="4"></circle>
-                <path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"></path>
-              </svg>
-              <span id="profile-btn-label">Guest</span>
-            </button>
-
-            <button
-              type="button"
               class="btn-icon"
-              id="leaderboard-btn"
-              aria-label="Open leaderboard"
-              title="Top Wrestlers leaderboard"
-            >
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
-                <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
-                <path d="M4 22h16"></path>
-                <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path>
-                <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
-                <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
-              </svg>
-            </button>
-
-            <button
-              type="button"
-              class="btn-icon"
-              id="customize-btn"
-              aria-label="Customize wrestler"
-              title="Customize wrestler look"
-            >
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="13.5" cy="6.5" r="1.2" fill="currentColor" stroke="none"></circle>
-                <circle cx="17.5" cy="10.5" r="1.2" fill="currentColor" stroke="none"></circle>
-                <circle cx="8.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"></circle>
-                <circle cx="6.5" cy="12.5" r="1.2" fill="currentColor" stroke="none"></circle>
-                <path d="M12 2a10 10 0 0 0 0 20c1.4 0 2.2-.9 2.2-2 0-.6-.2-1.1-.6-1.5-.3-.4-.5-.9-.5-1.4 0-1.1.9-2 2-2h2.4A4.5 4.5 0 0 0 22 10.5C22 5.8 17.5 2 12 2Z"></path>
-              </svg>
-            </button>
-
-            <button
-              type="button"
-              class="btn-icon"
-              id="sound-toggle"
+              data-sound-toggle
               aria-pressed="false"
               aria-label="Mute sound effects"
               title="Sound effects on (click to mute)"
@@ -199,12 +287,12 @@
               class="btn-link hidden"
               id="match-over-guest-cta"
             >
-              Claim a username to save wins to the leaderboard
+              Create a profile to save wins to the leaderboard
             </button>
             <div class="match-over-actions">
               <button type="button" class="btn-primary" id="rematch-btn">Rematch</button>
-              <button type="button" class="btn-secondary" id="back-to-dojo-btn">
-                Practice Dojo
+              <button type="button" class="btn-secondary" id="match-over-menu-btn">
+                Main Menu
               </button>
             </div>
           </div>
@@ -226,14 +314,10 @@
         <button type="button" class="btn-reset" id="reset-btn" title="Reset ring (R)">
           Reset Ring
         </button>
-
-        <div class="status-badge" id="status-bar" aria-live="polite">
-          <span class="status-dot" id="status-dot"></span>
-          <span id="status-text">Checking API&hellip;</span>
-        </div>
       </footer>
     </main>
 
+    <!-- ================= MODALS ================= -->
     <div
       class="modal-backdrop hidden"
       id="profile-modal"

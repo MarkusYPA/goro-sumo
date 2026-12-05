@@ -31,12 +31,306 @@ body {
 
 .shell {
   height: 100dvh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
+  gap: 0.45rem;
+  padding: 0.55rem 0.75rem;
+}
+
+/* ================= HOME SCREEN / MAIN MENU ================= */
+.home-screen {
+  height: 100dvh;
+  overflow-y: auto;
+  display: flex;
+  justify-content: center;
+  padding: clamp(0.85rem, 3vw, 1.8rem) 0.9rem 1.4rem;
+}
+
+.home-container {
+  width: min(100%, 760px);
+  display: flex;
+  flex-direction: column;
+  gap: 0.95rem;
+  margin: auto 0;
+}
+
+.home-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.home-brand h1 {
+  font-size: clamp(1.6rem, 5.2vw, 2.55rem);
+  letter-spacing: 0.08em;
+  color: #fff3d6;
+  text-shadow: 0 3px 0 #7c2d12;
+  line-height: 1.05;
+}
+
+.home-tagline {
+  margin-top: 0.2rem;
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  letter-spacing: 0.03em;
+}
+
+.home-profile-card {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.9rem 1.05rem;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(44, 27, 16, 0.88), rgba(22, 13, 7, 0.9));
+  border: 1.5px solid rgba(251, 191, 36, 0.36);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.38);
+}
+
+#home-wrestler-preview {
+  width: 92px;
+  height: 92px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.home-profile-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.home-profile-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.home-profile-name {
+  font-size: 1.18rem;
+  color: #fff3d6;
+  letter-spacing: 0.03em;
+}
+
+.home-profile-badge {
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background: rgba(255, 243, 214, 0.1);
+  color: var(--text-muted);
+}
+
+.home-profile-badge.signed-in {
+  background: rgba(52, 211, 153, 0.18);
+  color: #a7f3d0;
+}
+
+.home-profile-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.38;
+}
+
+.home-profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.2rem;
+}
+
+.btn-ghost {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 999px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color 120ms ease, background 120ms ease;
+}
+
+.btn-ghost:hover {
+  color: #fecaca;
+  background: rgba(248, 113, 113, 0.14);
+}
+
+.home-modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+}
+
+.mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.95rem 1rem;
+  border-radius: 16px;
+  background: rgba(15, 9, 5, 0.62);
+  border: 1px solid rgba(255, 243, 214, 0.16);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.3);
+}
+
+.mode-card-cpu {
+  border-color: rgba(251, 191, 36, 0.42);
+  background: linear-gradient(180deg, rgba(50, 30, 16, 0.72), rgba(18, 10, 6, 0.78));
+}
+
+.mode-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.mode-card h2 {
+  font-size: 1.04rem;
+  letter-spacing: 0.03em;
+  color: #fff3d6;
+}
+
+.mode-tag {
+  padding: 0.14rem 0.48rem;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  color: #fde68a;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.mode-tag-online {
+  background: rgba(52, 211, 153, 0.15);
+  border-color: rgba(52, 211, 153, 0.4);
+  color: #a7f3d0;
+}
+
+.mode-card-desc {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.42;
+  flex: 1;
+}
+
+.mode-card-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.25rem;
+}
+
+.mode-cta {
+  width: 100%;
+}
+
+.online-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+}
+
+.online-join-form {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.online-join-form input {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  padding: 0.36rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 243, 214, 0.22);
+  background: rgba(0, 0, 0, 0.4);
+  color: #fff7e6;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-align: center;
+  outline: none;
+}
+
+.online-join-form input::placeholder {
+  letter-spacing: normal;
+  text-transform: none;
+  font-weight: 500;
+  color: rgba(210, 191, 165, 0.6);
+}
+
+.online-join-form input:focus {
+  border-color: var(--accent-gold);
+}
+
+.online-note {
+  font-size: 0.72rem;
+  color: #fde68a;
+  line-height: 1.35;
+}
+
+.home-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.8rem;
+  padding-top: 0.25rem;
+}
+
+.home-controls-tip {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+/* ================= IN-GAME ARENA HEADER ================= */
+.arena-nav-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
   gap: 0.5rem;
-  padding: 0.65rem 0.75rem;
+}
+
+.arena-nav-row .header-icons {
+  justify-self: end;
+}
+
+.btn-back {
+  justify-self: start;
+  appearance: none;
+  padding: 0.26rem 0.72rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 243, 214, 0.25);
+  background: rgba(0, 0, 0, 0.32);
+  color: #fff3d6;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.btn-back:hover {
+  background: rgba(255, 243, 214, 0.14);
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
+.arena-mode-title {
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #fde68a;
+  text-transform: uppercase;
 }
 
 .top-bar {
@@ -1269,6 +1563,27 @@ body {
 
 .lb-streak {
   color: #fdba74;
+}
+
+@media (max-width: 720px) {
+  .home-modes {
+    grid-template-columns: 1fr;
+  }
+
+  .home-profile-card {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .home-profile-heading,
+  .home-profile-actions {
+    justify-content: center;
+  }
+
+  .home-footer {
+    justify-content: center;
+    text-align: center;
+  }
 }
 
 @media (max-width: 520px) {
