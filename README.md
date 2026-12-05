@@ -6,8 +6,8 @@ A top-down 2D physics sumo game built for **mouse and touch**, running on **Clou
 
 | Environment | URL | Notes |
 | :--- | :--- | :--- |
-| **Production** | [sumo-superdash.markus-amberla.workers.dev](https://sumo-superdash.markus-amberla.workers.dev) | Auto-deployed on merge to `main` ([Health API](https://sumo-superdash.markus-amberla.workers.dev/api/health)) |
-| **PR Previews** | `https://pr-<N>-sumo-superdash.markus-amberla.workers.dev` | Created per Pull Request (posted as a PR comment) and deleted automatically on merge/close |
+| **Production** | [sumo-superdash.kampela.workers.dev](https://sumo-superdash.kampela.workers.dev) | Auto-deployed on merge to `main` ([Health API](https://sumo-superdash.kampela.workers.dev/api/health)) |
+| **PR Previews** | `https://pr-<N>-sumo-superdash.kampela.workers.dev` | Created per Pull Request (posted as a PR comment) and deleted automatically on merge/close |
 
 ---
 
