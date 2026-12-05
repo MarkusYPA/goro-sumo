@@ -59,12 +59,14 @@ import { DirectPullController } from "./input";
 import { setupLeaderboardUI, submitMatchResult } from "./leaderboard";
 import { isTypingInFormField, setupProfileUI } from "./profile";
 import {
+  drawWrestlerPreview,
   renderWorld,
   syncCanvasSize,
   type ArenaTransform,
   type WrestlerStyle,
 } from "./renderer";
 
+type ScreenView = "home" | "arena";
 type GameMode = "dojo" | "cpu";
 
 const MAX_FRAME_DT = 0.05;
@@ -195,8 +197,33 @@ function mountArena(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
-  const modeDojoBtn = document.getElementById("mode-dojo");
-  const modeCpuBtn = document.getElementById("mode-cpu");
+  const homeScreen = document.getElementById("home-screen");
+  const arenaScreen = document.getElementById("arena-screen");
+  const homePreviewCanvas = document.getElementById(
+    "home-wrestler-preview",
+  ) as HTMLCanvasElement | null;
+  const homeProfileName = document.getElementById("home-profile-name");
+  const homeSignInBtn = document.getElementById("home-signin-btn");
+  const homeProfileBtn = document.getElementById("profile-btn");
+  const homeSignOutBtn = document.getElementById("home-signout-btn");
+  const homeDifficultyBar = document.getElementById("home-difficulty-bar");
+  const openCpuMenuBtn = document.getElementById("open-cpu-menu-btn");
+  const cpuSetupModal = document.getElementById("cpu-setup-modal");
+  const cpuSetupCloseBtn = document.getElementById("cpu-setup-close");
+  const openOnlineMenuBtn = document.getElementById("open-online-menu-btn");
+  const onlineSetupModal = document.getElementById("online-setup-modal");
+  const onlineSetupCloseBtn = document.getElementById("online-setup-close");
+  const playCpuBtn = document.getElementById("play-cpu-btn");
+  const playDojoBtn = document.getElementById("play-dojo-btn");
+
+  const onlineQuickBtn = document.getElementById("online-quick-btn");
+  const onlinePrivateBtn = document.getElementById("online-private-btn");
+  const onlineJoinForm = document.getElementById("online-join-form") as HTMLFormElement | null;
+  const onlineCodeInput = document.getElementById("online-code-input") as HTMLInputElement | null;
+  const onlineStatusNote = document.getElementById("online-status-note");
+
+  const backToMenuBtn = document.getElementById("back-to-menu-btn");
+  const arenaModeTitle = document.getElementById("arena-mode-title");
   const dojoBar = document.getElementById("dojo-bar");
   const cpuPanel = document.getElementById("cpu-panel");
   const difficultyBar = document.getElementById("difficulty-bar");
@@ -215,7 +242,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
   const matchOverNote = document.getElementById("match-over-note");
   const matchOverGuestCta = document.getElementById("match-over-guest-cta");
   const rematchBtn = document.getElementById("rematch-btn");
-  const backToDojoBtn = document.getElementById("back-to-dojo-btn");
+  const matchOverMenuBtn = document.getElementById("match-over-menu-btn");
 
   const resetBtn = document.getElementById("reset-btn");
   const presetBar = document.getElementById("preset-bar");
@@ -224,12 +251,14 @@ function mountArena(canvas: HTMLCanvasElement): void {
   const grabLabel = document.getElementById("grab-label");
   const grabMeter = document.getElementById("grab-meter");
 
+  let currentScreen: ScreenView = "home";
   let mode: GameMode = "dojo";
   let activePreset: DojoPresetId = "one-dummy";
   let cpuDifficulty: BotDifficulty = loadSavedDifficulty();
   let activeProfile: UserProfile | null = null;
   let activeCustomization: WrestlerCustomization = loadLocalCustomization();
   let playerWrestlerStyle: WrestlerStyle = resolveWrestlerVisuals(activeCustomization);
+  let homePreviewAngle = -0.35;
   let dojoWorld: WorldState = createDojoWorld(activePreset);
   const match: MatchState = createMatchState();
   const cpuBot = createBotState({
@@ -241,6 +270,16 @@ function mountArena(canvas: HTMLCanvasElement): void {
   const getPlayerDisplayName = (): string =>
     activeProfile ? activeProfile.username : "YOU";
 
+  const syncHomeProfileCard = (): void => {
+    const signedIn = activeProfile !== null;
+    if (homeProfileName) {
+      homeProfileName.textContent = activeProfile ? activeProfile.username : "Guest";
+    }
+    homeSignInBtn?.classList.toggle("hidden", signedIn);
+    homeProfileBtn?.classList.toggle("hidden", !signedIn);
+    homeSignOutBtn?.classList.toggle("hidden", !signedIn);
+  };
+
   const syncPlayerNameUI = (): void => {
     const name = getPlayerDisplayName();
     if (p1FighterName) {
@@ -249,6 +288,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
     if (p1MawashiDot) {
       p1MawashiDot.style.background = playerWrestlerStyle.mawashiColor;
     }
+    syncHomeProfileCard();
   };
 
   let profileController: ReturnType<typeof setupProfileUI> | null = null;
@@ -279,38 +319,113 @@ function mountArena(canvas: HTMLCanvasElement): void {
     getCurrentProfileId: () => activeProfile?.id ?? null,
   });
 
+  homeSignInBtn?.addEventListener("click", () => {
+    profileController?.openModal("register");
+  });
+  homeSignOutBtn?.addEventListener("click", () => {
+    profileController?.signOut();
+  });
   matchOverGuestCta?.addEventListener("click", () => {
     profileController?.openModal("register");
+  });
+
+  // Mode setup modals (1P vs. CPU & Online 2P)
+  const openCpuSetup = (): void => {
+    cpuSetupModal?.classList.remove("hidden");
+  };
+  const closeCpuSetup = (): void => {
+    cpuSetupModal?.classList.add("hidden");
+  };
+  const openOnlineSetup = (): void => {
+    onlineSetupModal?.classList.remove("hidden");
+  };
+  const closeOnlineSetup = (): void => {
+    onlineSetupModal?.classList.add("hidden");
+  };
+
+  openCpuMenuBtn?.addEventListener("click", openCpuSetup);
+  cpuSetupCloseBtn?.addEventListener("click", closeCpuSetup);
+  cpuSetupModal?.addEventListener("click", (e) => {
+    if (e.target === cpuSetupModal) closeCpuSetup();
+  });
+
+  openOnlineMenuBtn?.addEventListener("click", openOnlineSetup);
+  onlineSetupCloseBtn?.addEventListener("click", closeOnlineSetup);
+  onlineSetupModal?.addEventListener("click", (e) => {
+    if (e.target === onlineSetupModal) closeOnlineSetup();
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeCpuSetup();
+      closeOnlineSetup();
+    }
+  });
+
+  // Wire Online 2P dialog hooks & URL invite prefill (backed by Durable Objects in #38–#40)
+  const showOnlineNotice = (message: string): void => {
+    if (!onlineStatusNote) return;
+    onlineStatusNote.textContent = message;
+    onlineStatusNote.classList.remove("hidden");
+  };
+
+  const initialRoomParam = new URLSearchParams(window.location.search).get("room");
+  if (initialRoomParam && onlineCodeInput) {
+    const cleanCode = initialRoomParam.replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 4);
+    if (cleanCode.length > 0) {
+      onlineCodeInput.value = cleanCode;
+      showOnlineNotice(`Invite code ${cleanCode} — Online 2P rooms go live next in Phase 4!`);
+      openOnlineSetup();
+    }
+  }
+
+  onlineQuickBtn?.addEventListener("click", () => {
+    showOnlineNotice("Quick Match rooms go live next in Phase 4 (#38–#40)!");
+  });
+  onlinePrivateBtn?.addEventListener("click", () => {
+    showOnlineNotice("Private 4-letter Invite Rings go live next in Phase 4 (#38–#40)!");
+  });
+  onlineJoinForm?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const code = (onlineCodeInput?.value ?? "").replace(/[^A-Za-z]/g, "").toUpperCase();
+    if (code.length !== 4) {
+      showOnlineNotice("Enter a 4-letter room code.");
+      return;
+    }
+    showOnlineNotice(`Ring ${code} will go live next in Phase 4 (#38–#40)!`);
   });
 
   syncPlayerNameUI();
 
   const sound = new SoundEngine();
-  const soundToggle = document.getElementById("sound-toggle");
-  const iconSoundOn = soundToggle?.querySelector(".icon-sound-on");
-  const iconSoundOff = soundToggle?.querySelector(".icon-sound-off");
+  const soundToggles = Array.from(
+    document.querySelectorAll<HTMLButtonElement>("[data-sound-toggle]"),
+  );
 
   const syncSoundToggleUI = (): void => {
-    if (!soundToggle) return;
     const muted = sound.isMuted();
-    soundToggle.classList.toggle("muted", muted);
-    soundToggle.setAttribute("aria-pressed", String(muted));
-    soundToggle.setAttribute(
-      "aria-label",
-      muted ? "Unmute sound effects" : "Mute sound effects",
-    );
-    soundToggle.title = muted
-      ? "Sound effects muted (click to unmute)"
-      : "Sound effects on (click to mute)";
-    iconSoundOn?.classList.toggle("hidden", muted);
-    iconSoundOff?.classList.toggle("hidden", !muted);
+    for (const btn of soundToggles) {
+      btn.classList.toggle("muted", muted);
+      btn.setAttribute("aria-pressed", String(muted));
+      btn.setAttribute(
+        "aria-label",
+        muted ? "Unmute sound effects" : "Mute sound effects",
+      );
+      btn.title = muted
+        ? "Sound effects muted (click to unmute)"
+        : "Sound effects on (click to mute)";
+      btn.querySelector(".icon-sound-on")?.classList.toggle("hidden", muted);
+      btn.querySelector(".icon-sound-off")?.classList.toggle("hidden", !muted);
+    }
   };
 
   syncSoundToggleUI();
-  soundToggle?.addEventListener("click", () => {
-    sound.toggleMuted();
-    syncSoundToggleUI();
-  });
+  for (const btn of soundToggles) {
+    btn.addEventListener("click", () => {
+      sound.toggleMuted();
+      syncSoundToggleUI();
+    });
+  }
 
   // Unlock Web Audio cleanly on first user gesture.
   const unlockAudioOnce = (): void => {
@@ -345,7 +460,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
   const getActivePlayerId = (): string =>
     mode === "dojo" ? DOJO_PLAYER_ID : MATCH_PLAYER_ID;
   const isInputEnabled = (): boolean =>
-    mode === "dojo" || canAcceptMatchInput(match);
+    currentScreen === "arena" && (mode === "dojo" || canAcceptMatchInput(match));
 
   const setBanner = (
     message: string | null,
@@ -364,7 +479,8 @@ function mountArena(canvas: HTMLCanvasElement): void {
 
   const syncCountdownUI = (): void => {
     if (!countdownEl) return;
-    const cue = mode === "cpu" ? (getCountdownCue(match) ?? "") : "";
+    const cue =
+      currentScreen === "arena" && mode === "cpu" ? (getCountdownCue(match) ?? "") : "";
     if (cue === lastCountdownCue) return;
     lastCountdownCue = cue;
 
@@ -451,9 +567,9 @@ function mountArena(canvas: HTMLCanvasElement): void {
     syncCountdownUI();
   };
 
-  const difficultyButtons = new Map<BotDifficulty, HTMLButtonElement>();
+  const difficultyButtons: Array<{ id: BotDifficulty; btn: HTMLButtonElement }> = [];
   const syncDifficultyUI = (): void => {
-    for (const [id, btn] of difficultyButtons) {
+    for (const { id, btn } of difficultyButtons) {
       const isActive = id === cpuDifficulty;
       btn.classList.toggle("active", isActive);
       btn.setAttribute("aria-pressed", String(isActive));
@@ -463,7 +579,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
     }
   };
 
-  const setCpuDifficulty = (next: BotDifficulty): void => {
+  const setCpuDifficulty = (next: BotDifficulty, restartIfInArena: boolean): void => {
     if (cpuDifficulty === next) return;
     cpuDifficulty = next;
     try {
@@ -471,10 +587,17 @@ function mountArena(canvas: HTMLCanvasElement): void {
     } catch {
       // Ignore storage failures.
     }
-    restartCpuMatch();
+    syncDifficultyUI();
+    if (restartIfInArena && currentScreen === "arena" && mode === "cpu") {
+      restartCpuMatch();
+    }
   };
 
-  if (difficultyBar) {
+  const populateDifficultyBar = (
+    container: HTMLElement | null,
+    restartIfInArena: boolean,
+  ): void => {
+    if (!container) return;
     for (const info of BOT_DIFFICULTIES) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -482,31 +605,35 @@ function mountArena(canvas: HTMLCanvasElement): void {
       btn.dataset.difficulty = info.id;
       btn.textContent = info.shortLabel;
       btn.title = info.description;
-      btn.addEventListener("click", () => setCpuDifficulty(info.id));
-      difficultyBar.appendChild(btn);
-      difficultyButtons.set(info.id, btn);
+      btn.addEventListener("click", () => setCpuDifficulty(info.id, restartIfInArena));
+      container.appendChild(btn);
+      difficultyButtons.push({ id: info.id, btn });
     }
-    syncDifficultyUI();
-  }
+  };
 
-  const setMode = (nextMode: GameMode): void => {
-    if (mode === nextMode) return;
+  populateDifficultyBar(homeDifficultyBar, false);
+  populateDifficultyBar(difficultyBar, true);
+  syncDifficultyUI();
+
+  const enterArena = (nextMode: GameMode): void => {
     mode = nextMode;
+    currentScreen = "arena";
     controller.cancel();
     resetFxState(fx);
     pendingResetTimer = null;
     accumulator = 0;
+    lastCountdownCue = "";
     setBanner(null);
 
-    const isDojo = mode === "dojo";
-    modeDojoBtn?.classList.toggle("active", isDojo);
-    modeDojoBtn?.setAttribute("aria-selected", String(isDojo));
-    modeCpuBtn?.classList.toggle("active", !isDojo);
-    modeCpuBtn?.setAttribute("aria-selected", String(!isDojo));
+    homeScreen?.classList.add("hidden");
+    arenaScreen?.classList.remove("hidden");
 
+    const isDojo = mode === "dojo";
     dojoBar?.classList.toggle("hidden", !isDojo);
     cpuPanel?.classList.toggle("hidden", isDojo);
-
+    if (arenaModeTitle) {
+      arenaModeTitle.textContent = isDojo ? "PRACTICE DOJO" : "1P VS. CPU";
+    }
     if (resetBtn) {
       resetBtn.textContent = isDojo ? "Reset Ring" : "Restart Match";
       resetBtn.title = isDojo ? "Reset ring (R)" : "Restart match (R)";
@@ -521,6 +648,26 @@ function mountArena(canvas: HTMLCanvasElement): void {
       document.title = "Sumo Superdash — 1P vs. CPU";
       restartCpuMatch();
     }
+
+    // Recompute HiDPI canvas size now that arena-screen is visible
+    handleResize();
+    requestAnimationFrame(handleResize);
+  };
+
+  const returnToHome = (): void => {
+    currentScreen = "home";
+    controller.cancel();
+    resetFxState(fx);
+    pendingResetTimer = null;
+    accumulator = 0;
+    setBanner(null);
+    matchOverOverlay?.classList.add("hidden");
+    syncCountdownUI();
+
+    arenaScreen?.classList.add("hidden");
+    homeScreen?.classList.remove("hidden");
+    document.title = "Sumo Superdash";
+    syncHomeProfileCard();
   };
 
   const presetButtons = new Map<DojoPresetId, HTMLButtonElement>();
@@ -602,12 +749,17 @@ function mountArena(canvas: HTMLCanvasElement): void {
     observer.observe(canvas);
   }
 
-  modeDojoBtn?.addEventListener("click", () => setMode("dojo"));
-  modeCpuBtn?.addEventListener("click", () => setMode("cpu"));
+  playDojoBtn?.addEventListener("click", () => enterArena("dojo"));
+  playCpuBtn?.addEventListener("click", () => {
+    closeCpuSetup();
+    enterArena("cpu");
+  });
+  backToMenuBtn?.addEventListener("click", returnToHome);
+  matchOverMenuBtn?.addEventListener("click", returnToHome);
   rematchBtn?.addEventListener("click", () => restartCpuMatch());
-  backToDojoBtn?.addEventListener("click", () => setMode("dojo"));
 
   const handlePrimaryReset = (): void => {
+    if (currentScreen !== "arena") return;
     if (mode === "dojo") {
       resetDojo();
     } else {
@@ -617,7 +769,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
 
   resetBtn?.addEventListener("click", handlePrimaryReset);
   window.addEventListener("keydown", (e) => {
-    if (isTypingInFormField(e.target)) return;
+    if (currentScreen !== "arena" || isTypingInFormField(e.target)) return;
     if (e.key === "r" || e.key === "R") {
       handlePrimaryReset();
     }
@@ -688,6 +840,34 @@ function mountArena(canvas: HTMLCanvasElement): void {
     const rawDt = Math.max(0, (now - lastFrameTime) / 1000);
     lastFrameTime = now;
     const frameDt = Math.min(rawDt, MAX_FRAME_DT);
+
+    if (currentScreen === "home") {
+      if (homePreviewCanvas) {
+        const previewCtx = homePreviewCanvas.getContext("2d");
+        if (previewCtx) {
+          homePreviewAngle += frameDt * 0.5;
+          const cssSize = 44;
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          const targetPx = Math.round(cssSize * dpr);
+          if (
+            homePreviewCanvas.width !== targetPx ||
+            homePreviewCanvas.height !== targetPx
+          ) {
+            homePreviewCanvas.width = targetPx;
+            homePreviewCanvas.height = targetPx;
+          }
+          drawWrestlerPreview(
+            previewCtx,
+            cssSize,
+            dpr,
+            playerWrestlerStyle,
+            homePreviewAngle,
+          );
+        }
+      }
+      requestAnimationFrame(frame);
+      return;
+    }
 
     accumulator += frameDt;
     while (accumulator >= fixedDt) {

@@ -15,6 +15,7 @@ export interface ProfileController {
   getProfile: () => UserProfile | null;
   getToken: () => string | null;
   updateStats: (stats: ProfileStats) => void;
+  signOut: () => void;
   openModal: (tab?: "register" | "login") => void;
   closeModal: () => void;
 }
@@ -354,10 +355,12 @@ export function setupProfileUI(options: {
     }
   });
 
-  signOutBtn?.addEventListener("click", () => {
+  const signOut = (): void => {
     setSession(null, null);
     setFeedback("Signed out. Playing as Guest.", "ok");
-  });
+  };
+
+  signOutBtn?.addEventListener("click", signOut);
 
   // Hydrate existing session token on page load
   syncProfileUI();
@@ -392,6 +395,7 @@ export function setupProfileUI(options: {
       syncProfileUI();
       options.onProfileChange(currentProfile);
     },
+    signOut,
     openModal,
     closeModal,
   };
