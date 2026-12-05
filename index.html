@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
     <title>Sumo Superdash</title>
     <link rel="stylesheet" href="/src/client/style.css" />
   </head>
@@ -10,16 +13,29 @@
     <main class="shell">
       <header class="header">
         <h1>SUMO SUPERDASH</h1>
-        <p class="subtitle">Direct-pull physics sumo &mdash; Phase 0 Dohyo Preview</p>
+        <p class="subtitle">
+          Drag from <strong>center</strong> to charge &middot; drag from <strong>edge</strong> to spin
+        </p>
       </header>
 
       <section class="arena-frame">
-        <canvas id="dohyo" width="600" height="600" aria-label="Sumo Superdash arena"></canvas>
+        <canvas
+          id="dohyo"
+          width="600"
+          height="600"
+          aria-label="Sumo Superdash playable arena"
+        ></canvas>
+        <div class="ringout-banner" id="ringout-banner" role="status" aria-live="polite"></div>
       </section>
 
-      <footer class="status-bar" id="status-bar" aria-live="polite">
-        <span class="status-dot" id="status-dot"></span>
-        <span id="status-text">Checking Worker API&hellip;</span>
+      <footer class="toolbar">
+        <button type="button" class="btn-reset" id="reset-btn" title="Reset ring (R)">
+          Reset Ring
+        </button>
+        <div class="status-badge" id="status-bar" aria-live="polite">
+          <span class="status-dot" id="status-dot"></span>
+          <span id="status-text">Checking API&hellip;</span>
+        </div>
       </footer>
     </main>
 
