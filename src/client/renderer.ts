@@ -49,7 +49,8 @@ export interface WrestlerStyle {
   bodyDarkColor?: string;
   shoulderColor?: string;
   topknotStyle?: TopknotId;
-  headbandColor?: string;
+  hairColor?: string;
+  eyeColor?: string;
 }
 
 export interface RenderOptions {
@@ -253,32 +254,48 @@ function drawWrestlerBody(
   ctx.strokeStyle = style?.mawashiTrimColor ?? "#451412";
   ctx.stroke();
 
-  // Optional hachimaki headband for higher-tier rivals / customization
-  if (style?.headbandColor) {
+  // Eyes facing forward (+X) with crisp iris, pupil, and highlight
+  const hairColor = style?.hairColor ?? "#1f1a17";
+  const eyeColor = style?.eyeColor ?? "#231b17";
+
+  for (const side of [-1, 1]) {
+    const ex = r * 0.44;
+    const ey = side * r * 0.23;
+
+    // Subtle white sclera ring so eyes read clearly against all skin tones
     ctx.beginPath();
-    ctx.arc(0, 0, r - 6.5, -Math.PI * 0.34, Math.PI * 0.34);
-    ctx.strokeStyle = style.headbandColor;
-    ctx.lineWidth = 4;
-    ctx.lineCap = "round";
-    ctx.stroke();
+    ctx.arc(ex, ey, 4.3, 0, Math.PI * 2);
+    ctx.fillStyle = "#faf6f0";
+    ctx.fill();
+
+    // Colored iris
+    ctx.beginPath();
+    ctx.arc(ex + 0.4, ey, 3.1, 0, Math.PI * 2);
+    ctx.fillStyle = eyeColor;
+    ctx.fill();
+
+    // Dark pupil
+    ctx.beginPath();
+    ctx.arc(ex + 0.7, ey, 1.45, 0, Math.PI * 2);
+    ctx.fillStyle = "#14100e";
+    ctx.fill();
+
+    // Tiny catchlight glint
+    ctx.beginPath();
+    ctx.arc(ex - 0.3, ey - 1.0, 0.85, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+    ctx.fill();
   }
 
-  // Eyes facing forward (+X)
-  ctx.fillStyle = "#1f1a17";
-  ctx.beginPath();
-  ctx.arc(r * 0.44, -r * 0.23, 3.2, 0, Math.PI * 2);
-  ctx.arc(r * 0.44, r * 0.23, 3.2, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Determined brows
-  ctx.strokeStyle = "#1f1a17";
-  ctx.lineWidth = 2;
+  // Determined brows matching natural hair color
+  ctx.strokeStyle = hairColor;
+  ctx.lineWidth = 2.2;
   ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.moveTo(r * 0.34, -r * 0.34);
-  ctx.lineTo(r * 0.54, -r * 0.18);
-  ctx.moveTo(r * 0.34, r * 0.34);
-  ctx.lineTo(r * 0.54, r * 0.18);
+  ctx.moveTo(r * 0.31, -r * 0.36);
+  ctx.lineTo(r * 0.55, -r * 0.17);
+  ctx.moveTo(r * 0.31, r * 0.36);
+  ctx.lineTo(r * 0.55, r * 0.17);
   ctx.stroke();
 
   // Topknot style
@@ -286,11 +303,11 @@ function drawWrestlerBody(
   if (topknot === "chonmage") {
     ctx.beginPath();
     ctx.ellipse(2, 0, r * 0.3, r * 0.2, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "#1f1a17";
+    ctx.fillStyle = hairColor;
     ctx.fill();
     ctx.beginPath();
     ctx.arc(-r * 0.22, 0, r * 0.16, 0, Math.PI * 2);
-    ctx.fillStyle = "#1f1a17";
+    ctx.fillStyle = hairColor;
     ctx.fill();
     ctx.strokeStyle = "#f5efe6";
     ctx.lineWidth = 2;
@@ -300,7 +317,7 @@ function drawWrestlerBody(
     ctx.stroke();
   } else if (topknot === "oicho") {
     // Ceremonial ginkgo-leaf fan topknot (oicho-mage)
-    ctx.fillStyle = "#1f1a17";
+    ctx.fillStyle = hairColor;
     ctx.beginPath();
     ctx.arc(-r * 0.18, 0, r * 0.2, 0, Math.PI * 2);
     ctx.fill();
@@ -319,7 +336,7 @@ function drawWrestlerBody(
     ctx.stroke();
   } else if (topknot === "wild") {
     // Spiky warrior hair mane
-    ctx.fillStyle = "#1f1a17";
+    ctx.fillStyle = hairColor;
     ctx.beginPath();
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * Math.PI * 2;

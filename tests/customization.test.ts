@@ -95,19 +95,19 @@ describe("wrestler customization catalog and sanitization", () => {
         mawashiId: "neon-invalid",
         bodyTintId: "bronze",
         topknotId: "oicho",
-        headbandId: "invalid",
-        titleId: "mochi",
+        hairColorId: "purple-invalid",
+        eyeColorId: "blue",
       }),
     ).toEqual({
       mawashiId: "crimson",
       bodyTintId: "bronze",
       topknotId: "oicho",
-      headbandId: "none",
-      titleId: "mochi",
+      hairColorId: "black",
+      eyeColorId: "blue",
     });
   });
 
-  it("resolves visual colors and supports deterministic randomization", () => {
+  it("resolves natural hair/eye colors and supports deterministic randomization", () => {
     const custom = randomizeCustomization(createSeededRng(42));
     expect(sanitizeCustomization(custom)).toEqual(custom);
 
@@ -115,14 +115,14 @@ describe("wrestler customization catalog and sanitization", () => {
       mawashiId: "obsidian",
       bodyTintId: "tan",
       topknotId: "oicho",
-      headbandId: "gold",
-      titleId: "yokozuna",
+      hairColorId: "ginger",
+      eyeColorId: "green",
     });
     expect(visuals.mawashiColor).toBe("#1e293b");
     expect(visuals.mawashiTrimColor).toBe("#fbbf24");
-    expect(visuals.headbandColor).toBe("#fbbf24");
     expect(visuals.topknotStyle).toBe("oicho");
-    expect(visuals.titleLabel).toBe("Grand Yokozuna");
+    expect(visuals.hairColor).toBe("#9c4d28");
+    expect(visuals.eyeColor).toBe("#2f784c");
   });
 });
 
@@ -141,7 +141,7 @@ describe("Worker PUT /api/profile/customization", () => {
           customization: {
             mawashiId: "emerald",
             topknotId: "oicho",
-            titleId: "tornado",
+            hairColorId: "blonde",
           },
         }),
       },
@@ -192,8 +192,8 @@ describe("Worker PUT /api/profile/customization", () => {
           mawashiId: "sakura",
           bodyTintId: "deep",
           topknotId: "wild",
-          headbandId: "gold",
-          titleId: "dohyo-king",
+          hairColorId: "gray",
+          eyeColorId: "blue",
         }),
       },
       env,
@@ -204,8 +204,8 @@ describe("Worker PUT /api/profile/customization", () => {
       mawashiId: "sakura",
       bodyTintId: "deep",
       topknotId: "wild",
-      headbandId: "gold",
-      titleId: "dohyo-king",
+      hairColorId: "gray",
+      eyeColorId: "blue",
     });
 
     const meRes = await app.request(

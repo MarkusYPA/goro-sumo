@@ -1,8 +1,8 @@
 import {
   BODY_TINT_OPTIONS,
-  HEADBAND_OPTIONS,
+  EYE_COLOR_OPTIONS,
+  HAIR_COLOR_OPTIONS,
   MAWASHI_OPTIONS,
-  TITLE_OPTIONS,
   TOPKNOT_OPTIONS,
   randomizeCustomization,
   resolveWrestlerVisuals,
@@ -57,14 +57,13 @@ export function setupCustomizeUI(options: {
     "customize-preview",
   ) as HTMLCanvasElement | null;
   const previewNameEl = document.getElementById("customize-preview-name");
-  const previewTitleEl = document.getElementById("customize-preview-title");
   const feedbackEl = document.getElementById("customize-feedback");
 
   const mawashiRow = document.getElementById("custom-mawashi-row");
   const tintRow = document.getElementById("custom-tint-row");
   const topknotRow = document.getElementById("custom-topknot-row");
-  const headbandRow = document.getElementById("custom-headband-row");
-  const titleRow = document.getElementById("custom-title-row");
+  const hairColorRow = document.getElementById("custom-hair-row");
+  const eyeColorRow = document.getElementById("custom-eye-row");
 
   const randomBtn = document.getElementById("customize-random-btn");
   const saveBtn = document.getElementById("customize-save-btn");
@@ -94,8 +93,8 @@ export function setupCustomizeUI(options: {
     mawashi: new Map<string, HTMLButtonElement>(),
     tint: new Map<string, HTMLButtonElement>(),
     topknot: new Map<string, HTMLButtonElement>(),
-    headband: new Map<string, HTMLButtonElement>(),
-    title: new Map<string, HTMLButtonElement>(),
+    hairColor: new Map<string, HTMLButtonElement>(),
+    eyeColor: new Map<string, HTMLButtonElement>(),
   };
 
   const syncSelectionUI = (): void => {
@@ -114,20 +113,18 @@ export function setupCustomizeUI(options: {
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-pressed", String(active));
     }
-    for (const [id, btn] of swatchButtons.headband) {
-      const active = id === draft.headbandId;
+    for (const [id, btn] of swatchButtons.hairColor) {
+      const active = id === draft.hairColorId;
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-pressed", String(active));
     }
-    for (const [id, btn] of swatchButtons.title) {
-      const active = id === draft.titleId;
+    for (const [id, btn] of swatchButtons.eyeColor) {
+      const active = id === draft.eyeColorId;
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-pressed", String(active));
     }
 
-    const visuals = resolveWrestlerVisuals(draft);
     if (previewNameEl) previewNameEl.textContent = options.getDisplayName();
-    if (previewTitleEl) previewTitleEl.textContent = visuals.titleLabel;
   };
 
   const applyDraft = (next: WrestlerCustomization): void => {
@@ -136,7 +133,6 @@ export function setupCustomizeUI(options: {
     options.onChange(draft);
   };
 
-  // Build option rows once
   if (mawashiRow) {
     for (const opt of MAWASHI_OPTIONS) {
       const btn = document.createElement("button");
@@ -179,33 +175,35 @@ export function setupCustomizeUI(options: {
     }
   }
 
-  if (headbandRow) {
-    for (const opt of HEADBAND_OPTIONS) {
+  if (hairColorRow) {
+    for (const opt of HAIR_COLOR_OPTIONS) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "option-pill";
-      if (opt.color) {
-        const dot = document.createElement("span");
-        dot.className = "pill-dot";
-        dot.style.background = opt.color;
-        btn.appendChild(dot);
-      }
+      const dot = document.createElement("span");
+      dot.className = "pill-dot";
+      dot.style.background = opt.color;
+      btn.appendChild(dot);
       btn.appendChild(document.createTextNode(opt.label));
-      btn.addEventListener("click", () => applyDraft({ ...draft, headbandId: opt.id }));
-      headbandRow.appendChild(btn);
-      swatchButtons.headband.set(opt.id, btn);
+      btn.addEventListener("click", () => applyDraft({ ...draft, hairColorId: opt.id }));
+      hairColorRow.appendChild(btn);
+      swatchButtons.hairColor.set(opt.id, btn);
     }
   }
 
-  if (titleRow) {
-    for (const opt of TITLE_OPTIONS) {
+  if (eyeColorRow) {
+    for (const opt of EYE_COLOR_OPTIONS) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "option-pill";
-      btn.textContent = opt.label;
-      btn.addEventListener("click", () => applyDraft({ ...draft, titleId: opt.id }));
-      titleRow.appendChild(btn);
-      swatchButtons.title.set(opt.id, btn);
+      const dot = document.createElement("span");
+      dot.className = "pill-dot";
+      dot.style.background = opt.color;
+      btn.appendChild(dot);
+      btn.appendChild(document.createTextNode(opt.label));
+      btn.addEventListener("click", () => applyDraft({ ...draft, eyeColorId: opt.id }));
+      eyeColorRow.appendChild(btn);
+      swatchButtons.eyeColor.set(opt.id, btn);
     }
   }
 
@@ -255,7 +253,6 @@ export function setupCustomizeUI(options: {
     stopPreview();
     modal?.classList.add("hidden");
     setFeedback(null);
-    // Revert unsaved preview changes if closed without saving
     draft = { ...saved };
     options.onChange(saved);
   };

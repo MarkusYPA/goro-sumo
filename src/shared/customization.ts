@@ -12,24 +12,16 @@ export type BodyTintId = "warm" | "fair" | "tan" | "bronze" | "deep" | "rosy";
 
 export type TopknotId = "chonmage" | "oicho" | "shaved" | "wild";
 
-export type HeadbandId = "none" | "white" | "red" | "gold" | "navy" | "emerald";
+export type HairColorId = "black" | "brown" | "blonde" | "ginger" | "gray";
 
-export type TitleId =
-  | "rookie"
-  | "mochi"
-  | "tornado"
-  | "iron-belly"
-  | "dohyo-king"
-  | "salt-shaker"
-  | "belt-snatcher"
-  | "yokozuna";
+export type EyeColorId = "dark" | "brown" | "blue" | "green" | "gray";
 
 export interface WrestlerCustomization {
   mawashiId: MawashiId;
   bodyTintId: BodyTintId;
   topknotId: TopknotId;
-  headbandId: HeadbandId;
-  titleId: TitleId;
+  hairColorId: HairColorId;
+  eyeColorId: EyeColorId;
 }
 
 export interface MawashiOption {
@@ -52,15 +44,16 @@ export interface TopknotOption {
   label: string;
 }
 
-export interface HeadbandOption {
-  id: HeadbandId;
+export interface HairColorOption {
+  id: HairColorId;
   label: string;
-  color: string | null;
+  color: string;
 }
 
-export interface TitleOption {
-  id: TitleId;
+export interface EyeColorOption {
+  id: EyeColorId;
   label: string;
+  color: string;
 }
 
 export interface ResolvedWrestlerVisuals {
@@ -70,8 +63,8 @@ export interface ResolvedWrestlerVisuals {
   bodyDarkColor: string;
   shoulderColor: string;
   topknotStyle: TopknotId;
-  headbandColor?: string;
-  titleLabel: string;
+  hairColor: string;
+  eyeColor: string;
 }
 
 export const MAWASHI_OPTIONS: readonly MawashiOption[] = Object.freeze([
@@ -101,39 +94,39 @@ export const TOPKNOT_OPTIONS: readonly TopknotOption[] = Object.freeze([
   { id: "shaved", label: "Smooth" },
 ]);
 
-export const HEADBAND_OPTIONS: readonly HeadbandOption[] = Object.freeze([
-  { id: "none", label: "None", color: null },
-  { id: "white", label: "White", color: "#f8fafc" },
-  { id: "red", label: "Crimson", color: "#ef4444" },
-  { id: "gold", label: "Gold", color: "#fbbf24" },
-  { id: "navy", label: "Indigo", color: "#1d4ed8" },
-  { id: "emerald", label: "Jade", color: "#10b981" },
+export const HAIR_COLOR_OPTIONS: readonly HairColorOption[] = Object.freeze([
+  { id: "black", label: "Black", color: "#1f1a17" },
+  { id: "brown", label: "Brown", color: "#5c3b24" },
+  { id: "blonde", label: "Blonde", color: "#bfa06a" },
+  { id: "ginger", label: "Ginger", color: "#9c4d28" },
+  { id: "gray", label: "Gray", color: "#8a9099" },
 ]);
 
-export const TITLE_OPTIONS: readonly TitleOption[] = Object.freeze([
-  { id: "rookie", label: "Dohyo Rookie" },
-  { id: "mochi", label: "Mochi Crusher" },
-  { id: "tornado", label: "Spin Tornado" },
-  { id: "iron-belly", label: "Iron Belly" },
-  { id: "dohyo-king", label: "Dohyo King" },
-  { id: "salt-shaker", label: "Salt Shaker" },
-  { id: "belt-snatcher", label: "Belt Snatcher" },
-  { id: "yokozuna", label: "Grand Yokozuna" },
+export const EYE_COLOR_OPTIONS: readonly EyeColorOption[] = Object.freeze([
+  { id: "dark", label: "Dark", color: "#231b17" },
+  { id: "brown", label: "Brown", color: "#6e4427" },
+  { id: "blue", label: "Blue", color: "#2c6aa8" },
+  { id: "green", label: "Green", color: "#2f784c" },
+  { id: "gray", label: "Gray", color: "#5c6975" },
 ]);
 
 export const DEFAULT_CUSTOMIZATION: Readonly<WrestlerCustomization> = Object.freeze({
   mawashiId: "crimson",
   bodyTintId: "warm",
   topknotId: "chonmage",
-  headbandId: "none",
-  titleId: "rookie",
+  hairColorId: "black",
+  eyeColorId: "dark",
 });
 
 const MAWASHI_MAP = new Map<string, MawashiOption>(MAWASHI_OPTIONS.map((o) => [o.id, o]));
 const BODY_TINT_MAP = new Map<string, BodyTintOption>(BODY_TINT_OPTIONS.map((o) => [o.id, o]));
 const TOPKNOT_SET = new Set<string>(TOPKNOT_OPTIONS.map((o) => o.id));
-const HEADBAND_MAP = new Map<string, HeadbandOption>(HEADBAND_OPTIONS.map((o) => [o.id, o]));
-const TITLE_MAP = new Map<string, TitleOption>(TITLE_OPTIONS.map((o) => [o.id, o]));
+const HAIR_COLOR_MAP = new Map<string, HairColorOption>(
+  HAIR_COLOR_OPTIONS.map((o) => [o.id, o]),
+);
+const EYE_COLOR_MAP = new Map<string, EyeColorOption>(
+  EYE_COLOR_OPTIONS.map((o) => [o.id, o]),
+);
 
 /**
  * Sanitize untrusted input into a guaranteed-valid WrestlerCustomization object.
@@ -159,35 +152,35 @@ export function sanitizeCustomization(raw: unknown): WrestlerCustomization {
       ? (input.topknotId as TopknotId)
       : DEFAULT_CUSTOMIZATION.topknotId;
 
-  const headbandId =
-    typeof input.headbandId === "string" && HEADBAND_MAP.has(input.headbandId)
-      ? (input.headbandId as HeadbandId)
-      : DEFAULT_CUSTOMIZATION.headbandId;
+  const hairColorId =
+    typeof input.hairColorId === "string" && HAIR_COLOR_MAP.has(input.hairColorId)
+      ? (input.hairColorId as HairColorId)
+      : DEFAULT_CUSTOMIZATION.hairColorId;
 
-  const titleId =
-    typeof input.titleId === "string" && TITLE_MAP.has(input.titleId)
-      ? (input.titleId as TitleId)
-      : DEFAULT_CUSTOMIZATION.titleId;
+  const eyeColorId =
+    typeof input.eyeColorId === "string" && EYE_COLOR_MAP.has(input.eyeColorId)
+      ? (input.eyeColorId as EyeColorId)
+      : DEFAULT_CUSTOMIZATION.eyeColorId;
 
   return {
     mawashiId,
     bodyTintId,
     topknotId,
-    headbandId,
-    titleId,
+    hairColorId,
+    eyeColorId,
   };
 }
 
 /**
- * Resolve customization IDs into concrete renderer colors and labels.
+ * Resolve customization IDs into concrete renderer colors and styles.
  */
 export function resolveWrestlerVisuals(
   customization: WrestlerCustomization,
 ): ResolvedWrestlerVisuals {
   const mawashi = MAWASHI_MAP.get(customization.mawashiId) ?? MAWASHI_OPTIONS[0];
   const bodyTint = BODY_TINT_MAP.get(customization.bodyTintId) ?? BODY_TINT_OPTIONS[0];
-  const headband = HEADBAND_MAP.get(customization.headbandId) ?? HEADBAND_OPTIONS[0];
-  const title = TITLE_MAP.get(customization.titleId) ?? TITLE_OPTIONS[0];
+  const hair = HAIR_COLOR_MAP.get(customization.hairColorId) ?? HAIR_COLOR_OPTIONS[0];
+  const eye = EYE_COLOR_MAP.get(customization.eyeColorId) ?? EYE_COLOR_OPTIONS[0];
 
   return {
     mawashiColor: mawashi.color,
@@ -196,8 +189,8 @@ export function resolveWrestlerVisuals(
     bodyDarkColor: bodyTint.dark,
     shoulderColor: bodyTint.shoulder,
     topknotStyle: customization.topknotId,
-    headbandColor: headband.color ?? undefined,
-    titleLabel: title.label,
+    hairColor: hair.color,
+    eyeColor: eye.color,
   };
 }
 
@@ -210,7 +203,7 @@ export function randomizeCustomization(rng: () => number = Math.random): Wrestle
     mawashiId: pick(MAWASHI_OPTIONS).id,
     bodyTintId: pick(BODY_TINT_OPTIONS).id,
     topknotId: pick(TOPKNOT_OPTIONS).id,
-    headbandId: pick(HEADBAND_OPTIONS).id,
-    titleId: pick(TITLE_OPTIONS).id,
+    hairColorId: pick(HAIR_COLOR_OPTIONS).id,
+    eyeColorId: pick(EYE_COLOR_OPTIONS).id,
   };
 }

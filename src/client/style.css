@@ -1013,17 +1013,9 @@ body {
   white-space: nowrap;
 }
 
-.customize-preview-title {
-  display: inline-flex;
-  align-self: flex-start;
-  padding: 0.16rem 0.58rem;
-  border-radius: 999px;
-  background: rgba(251, 191, 36, 0.18);
-  border: 1px solid rgba(251, 191, 36, 0.42);
-  color: #fde68a;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+.customize-preview-sub {
+  font-size: 0.76rem;
+  color: var(--text-muted);
 }
 
 .customize-sections {

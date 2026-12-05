@@ -75,16 +75,18 @@ const DIFFICULTY_STORAGE_KEY = "sumo-superdash:cpu-difficulty";
 const CPU_STYLES: Readonly<Record<BotDifficulty, WrestlerStyle>> = Object.freeze({
   easy: {
     mawashiColor: "#2563eb",
+    topknotStyle: "chonmage",
   },
   medium: {
     mawashiColor: "#7c3aed",
     mawashiTrimColor: "#e2e8f0",
-    headbandColor: "#e2e8f0",
+    topknotStyle: "oicho",
   },
   hard: {
     mawashiColor: "#1e293b",
     mawashiTrimColor: "#fbbf24",
-    headbandColor: "#fbbf24",
+    topknotStyle: "oicho",
+    hairColor: "#8a9099",
   },
 });
 
