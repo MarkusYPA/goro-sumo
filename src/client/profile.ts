@@ -15,6 +15,7 @@ export interface ProfileController {
   getProfile: () => UserProfile | null;
   getToken: () => string | null;
   updateStats: (stats: ProfileStats) => void;
+  refreshProfile: () => Promise<void>;
   signOut: () => void;
   openModal: (tab?: "register" | "login") => void;
   closeModal: () => void;
@@ -362,28 +363,31 @@ export function setupProfileUI(options: {
 
   signOutBtn?.addEventListener("click", signOut);
 
+  const hydrateProfile = async (): Promise<void> => {
+    if (!currentToken) return;
+    try {
+      const res = await fetch("/api/profile/me", {
+        headers: { Authorization: `Bearer ${currentToken}` },
+      });
+      if (res.status === 401) {
+        setSession(null, null);
+        return;
+      }
+      const data = await parseJsonSafe<ProfileMeResponse>(res);
+      if (res.ok && data?.ok) {
+        currentProfile = data.profile;
+        syncProfileUI();
+        options.onProfileChange(currentProfile);
+      }
+    } catch {
+      // Offline or preview DB busy — keep stored token and play as Guest until reachable.
+    }
+  };
+
   // Hydrate existing session token on page load
   syncProfileUI();
   if (currentToken) {
-    void (async () => {
-      try {
-        const res = await fetch("/api/profile/me", {
-          headers: { Authorization: `Bearer ${currentToken}` },
-        });
-        if (res.status === 401) {
-          setSession(null, null);
-          return;
-        }
-        const data = await parseJsonSafe<ProfileMeResponse>(res);
-        if (res.ok && data?.ok) {
-          currentProfile = data.profile;
-          syncProfileUI();
-          options.onProfileChange(currentProfile);
-        }
-      } catch {
-        // Offline or preview DB busy — keep stored token and play as Guest until reachable.
-      }
-    })();
+    void hydrateProfile();
   }
 
   return {
@@ -395,6 +399,7 @@ export function setupProfileUI(options: {
       syncProfileUI();
       options.onProfileChange(currentProfile);
     },
+    refreshProfile: hydrateProfile,
     signOut,
     openModal,
     closeModal,

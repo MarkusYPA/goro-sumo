@@ -59,6 +59,7 @@ import {
 } from "./fx";
 import { DirectPullController } from "./input";
 import { setupLeaderboardUI, submitMatchResult } from "./leaderboard";
+import { MultiplayerClient, type StateSnapshot } from "./multiplayer";
 import { isTypingInFormField, setupProfileUI } from "./profile";
 import {
   drawWrestlerPreview,
@@ -69,7 +70,7 @@ import {
 } from "./renderer";
 
 type ScreenView = "home" | "arena";
-type GameMode = "dojo" | "cpu";
+type GameMode = "dojo" | "cpu" | "online";
 
 const MAX_FRAME_DT = 0.05;
 const AUTO_RESET_DELAY_SECONDS = 1.25;
@@ -231,9 +232,16 @@ function mountArena(canvas: HTMLCanvasElement): void {
   const backToMenuBtn = document.getElementById("back-to-menu-btn");
   const arenaModeTitle = document.getElementById("arena-mode-title");
   const dojoBar = document.getElementById("dojo-bar");
+  const onlineWarmupBar = document.getElementById("online-warmup-bar");
+  const warmupStatusText = document.getElementById("warmup-status-text");
+  const arenaRoomCodeEl = document.getElementById("arena-room-code");
+  const arenaCopyInviteBtn = document.getElementById("arena-copy-invite-btn");
   const cpuPanel = document.getElementById("cpu-panel");
+  const arenaDifficultyRow = document.getElementById("arena-difficulty-row");
   const difficultyBar = document.getElementById("difficulty-bar");
   const cpuMawashiDot = document.getElementById("cpu-mawashi-dot");
+  const cpuFighterName = document.getElementById("cpu-fighter-name");
+  const formatLabel = document.getElementById("format-label");
   const p1Pips = document.getElementById("p1-pips");
   const p2Pips = document.getElementById("p2-pips");
   const p1MawashiDot = document.getElementById("p1-mawashi-dot");
@@ -266,6 +274,9 @@ function mountArena(canvas: HTMLCanvasElement): void {
   let playerWrestlerStyle: WrestlerStyle = resolveWrestlerVisuals(activeCustomization);
   let homePreviewAngle = -0.35;
   let dojoWorld: WorldState = createDojoWorld(activePreset);
+  let onlineClient: MultiplayerClient | null = null;
+  let onlineRenderWorld: WorldState = createDojoWorld("one-dummy");
+  let onlineSnapshot: StateSnapshot | null = null;
   const match: MatchState = createMatchState();
   const cpuBot = createBotState({
     difficulty: cpuDifficulty,
@@ -287,12 +298,17 @@ function mountArena(canvas: HTMLCanvasElement): void {
   };
 
   const syncPlayerNameUI = (): void => {
-    const name = getPlayerDisplayName();
-    if (p1FighterName) {
-      p1FighterName.textContent = name.toUpperCase();
-    }
-    if (p1MawashiDot) {
-      p1MawashiDot.style.background = playerWrestlerStyle.mawashiColor;
+    if (mode !== "online") {
+      const name = getPlayerDisplayName();
+      if (p1FighterName) {
+        p1FighterName.textContent = name.toUpperCase();
+      }
+      if (p1MawashiDot) {
+        p1MawashiDot.style.background = playerWrestlerStyle.mawashiColor;
+      }
+      if (cpuFighterName) {
+        cpuFighterName.textContent = "CPU";
+      }
     }
     syncHomeProfileCard();
   };
@@ -399,32 +415,34 @@ function mountArena(canvas: HTMLCanvasElement): void {
     return url.toString();
   };
 
-  onlineCopyLinkBtn?.addEventListener("click", async () => {
-    if (!pendingOnlineCode) return;
-    const inviteUrl = buildInviteUrl(pendingOnlineCode);
+  const copyInviteLinkForCode = async (
+    code: string,
+    button: HTMLElement | null,
+  ): Promise<void> => {
+    const inviteUrl = buildInviteUrl(code);
     try {
       await navigator.clipboard.writeText(inviteUrl);
-      if (onlineCopyLinkBtn) {
-        onlineCopyLinkBtn.textContent = "Copied!";
+      if (button) {
+        button.textContent = "Copied!";
         setTimeout(() => {
-          onlineCopyLinkBtn.textContent = "Copy Invite Link";
+          button.textContent = "Copy Invite Link";
         }, 1600);
       }
     } catch {
       showOnlineNotice(`Share link: ${inviteUrl}`);
     }
+  };
+
+  onlineCopyLinkBtn?.addEventListener("click", () => {
+    if (!pendingOnlineCode) return;
+    void copyInviteLinkForCode(pendingOnlineCode, onlineCopyLinkBtn);
   });
 
-  const initialRoomParam = new URLSearchParams(window.location.search).get("room");
-  const initialRoomCode = normalizeRoomCode(initialRoomParam);
-  if (initialRoomCode && onlineCodeInput) {
-    onlineCodeInput.value = initialRoomCode;
-    showAllocatedRoom(initialRoomCode, "Invite Ring Detected", true);
-    showOnlineNotice(
-      `Ready to enter ring ${initialRoomCode} — live WebSocket arena connects in #40!`,
-    );
-    openOnlineSetup();
-  }
+  arenaCopyInviteBtn?.addEventListener("click", () => {
+    const code = onlineClient?.roomCode ?? pendingOnlineCode;
+    if (!code) return;
+    void copyInviteLinkForCode(code, arenaCopyInviteBtn);
+  });
 
   onlineQuickBtn?.addEventListener("click", async () => {
     if (onlineBusy) return;
@@ -447,9 +465,8 @@ function mountArena(canvas: HTMLCanvasElement): void {
         data.matched ? "Opponent Found!" : "Quick Match Ring Ready",
         false,
       );
-      showOnlineNotice(
-        `${data.matched ? "Paired into" : "Opened"} public ring ${data.code} (${data.activeRooms}/${data.maxRooms} rings active). Live 2P arena sync lands next in #40!`,
-      );
+      closeOnlineSetup();
+      enterOnlineRoom(data.code);
     } catch {
       showOnlineNotice("Network error while contacting Matchmaker.");
     } finally {
@@ -474,9 +491,8 @@ function mountArena(canvas: HTMLCanvasElement): void {
         return;
       }
       showAllocatedRoom(data.code, "Private Ring Ready", true);
-      showOnlineNotice(
-        `Private ring ${data.code} created (${data.activeRooms}/${data.maxRooms} rings active). Copy the invite link for your friend!`,
-      );
+      closeOnlineSetup();
+      enterOnlineRoom(data.code);
     } catch {
       showOnlineNotice("Network error while creating private ring.");
     } finally {
@@ -492,9 +508,8 @@ function mountArena(canvas: HTMLCanvasElement): void {
       return;
     }
     showAllocatedRoom(code, "Joining Ring", true);
-    showOnlineNotice(
-      `Ring ${code} validated — live WebSocket arena sync lands next in #40!`,
-    );
+    closeOnlineSetup();
+    enterOnlineRoom(code);
   });
 
   syncPlayerNameUI();
@@ -558,11 +573,27 @@ function mountArena(canvas: HTMLCanvasElement): void {
   let accumulator = 0;
   let lastFrameTime = performance.now();
 
-  const getActiveWorld = (): WorldState => (mode === "dojo" ? dojoWorld : match.world);
-  const getActivePlayerId = (): string =>
-    mode === "dojo" ? DOJO_PLAYER_ID : MATCH_PLAYER_ID;
-  const isInputEnabled = (): boolean =>
-    currentScreen === "arena" && (mode === "dojo" || canAcceptMatchInput(match));
+  const getActiveWorld = (): WorldState => {
+    if (mode === "dojo") return dojoWorld;
+    if (mode === "online") return onlineRenderWorld;
+    return match.world;
+  };
+  const getActivePlayerId = (): string => {
+    if (mode === "dojo") return DOJO_PLAYER_ID;
+    if (mode === "online") return onlineClient?.seat ?? "p1";
+    return MATCH_PLAYER_ID;
+  };
+  const isInputEnabled = (): boolean => {
+    if (currentScreen !== "arena") return false;
+    if (mode === "dojo") return true;
+    if (mode === "online") {
+      return (
+        onlineSnapshot !== null &&
+        (onlineSnapshot.phase === "warmup" || onlineSnapshot.phase === "playing")
+      );
+    }
+    return canAcceptMatchInput(match);
+  };
 
   const setBanner = (
     message: string | null,
@@ -581,8 +612,11 @@ function mountArena(canvas: HTMLCanvasElement): void {
 
   const syncCountdownUI = (): void => {
     if (!countdownEl) return;
-    const cue =
-      currentScreen === "arena" && mode === "cpu" ? (getCountdownCue(match) ?? "") : "";
+    let cue = "";
+    if (currentScreen === "arena") {
+      if (mode === "cpu") cue = getCountdownCue(match) ?? "";
+      else if (mode === "online") cue = onlineSnapshot?.countdownCue ?? "";
+    }
     if (cue === lastCountdownCue) return;
     lastCountdownCue = cue;
 
@@ -603,7 +637,109 @@ function mountArena(canvas: HTMLCanvasElement): void {
     }
   };
 
+  const syncOnlineHudUI = (): void => {
+    if (mode !== "online" || !onlineClient) return;
+
+    const snap = onlineSnapshot;
+    const isWaiting = !snap || snap.status === "waiting";
+    onlineWarmupBar?.classList.toggle("hidden", !isWaiting);
+    cpuPanel?.classList.toggle("hidden", isWaiting);
+    arenaDifficultyRow?.classList.add("hidden");
+
+    if (arenaRoomCodeEl) {
+      arenaRoomCodeEl.textContent = onlineClient.roomCode;
+    }
+    if (warmupStatusText) {
+      warmupStatusText.textContent =
+        onlineClient.seat === null
+          ? `Connecting to ring ${onlineClient.roomCode}…`
+          : "Waiting for opponent — warm up in the ring!";
+    }
+
+    const p1Info = onlineClient.players.p1;
+    const p2Info = onlineClient.players.p2;
+    const p1Name = (p1Info?.displayName ?? "PLAYER 1").toUpperCase();
+    const p2Name = (p2Info?.displayName ?? "PLAYER 2").toUpperCase();
+    const p1Color = p1Info
+      ? resolveWrestlerVisuals(p1Info.customization).mawashiColor
+      : "#d9463e";
+    const p2Color = p2Info
+      ? resolveWrestlerVisuals(p2Info.customization).mawashiColor
+      : "#2563eb";
+
+    if (p1FighterName) p1FighterName.textContent = p1Name;
+    if (cpuFighterName) cpuFighterName.textContent = p2Name;
+    if (p1MawashiDot) p1MawashiDot.style.background = p1Color;
+    if (cpuMawashiDot) {
+      cpuMawashiDot.removeAttribute("data-difficulty");
+      cpuMawashiDot.style.background = p2Color;
+    }
+    if (formatLabel) formatLabel.textContent = `RING ${onlineClient.roomCode}`;
+
+    if (!snap) return;
+
+    renderScorePips(p1Pips, snap.scores.p1, snap.roundsToWin, "p1");
+    renderScorePips(p2Pips, snap.scores.p2, snap.roundsToWin, "p2");
+
+    if (roundBadge) {
+      if (snap.phase === "match_over") {
+        roundBadge.textContent = "MATCH OVER";
+      } else if (
+        snap.scores.p1 === snap.roundsToWin - 1 &&
+        snap.scores.p2 === snap.roundsToWin - 1
+      ) {
+        roundBadge.textContent = "FINAL ROUND";
+      } else {
+        roundBadge.textContent = `ROUND ${snap.roundNumber}`;
+      }
+    }
+
+    if (matchOverOverlay) {
+      const isOver = snap.phase === "match_over" && snap.status === "playing";
+      matchOverOverlay.classList.toggle("hidden", !isOver);
+      if (isOver && matchOverTitle && matchOverScore) {
+        const mySeat = onlineClient.seat ?? "p1";
+        const iWon = snap.matchWinnerId === mySeat;
+        matchOverTitle.textContent = iWon ? "VICTORY!" : "DEFEAT";
+        matchOverTitle.classList.toggle("defeat", !iWon);
+        matchOverScore.textContent = `${p1Name} ${snap.scores.p1} – ${snap.scores.p2} ${p2Name}`;
+        if (matchOverGuestCta) {
+          matchOverGuestCta.classList.toggle("hidden", activeProfile !== null);
+        }
+
+        const myInfo = onlineClient.players[mySeat];
+        const oppSeat = mySeat === "p1" ? "p2" : "p1";
+        const oppInfo = onlineClient.players[oppSeat];
+        if (rematchBtn instanceof HTMLButtonElement) {
+          if (myInfo?.wantsRematch) {
+            rematchBtn.textContent = "Waiting…";
+            rematchBtn.disabled = true;
+          } else if (oppInfo?.wantsRematch) {
+            rematchBtn.textContent = "Accept Rematch!";
+            rematchBtn.disabled = false;
+          } else {
+            rematchBtn.textContent = "Rematch";
+            rematchBtn.disabled = false;
+          }
+        }
+      }
+    }
+  };
+
   const syncMatchHudUI = (): void => {
+    if (mode === "online") {
+      syncOnlineHudUI();
+      return;
+    }
+    if (formatLabel) formatLabel.textContent = "BEST OF 3";
+    if (rematchBtn instanceof HTMLButtonElement) {
+      rematchBtn.textContent = "Rematch";
+      rematchBtn.disabled = false;
+    }
+    if (cpuMawashiDot) {
+      cpuMawashiDot.style.background = "";
+      cpuMawashiDot.dataset.difficulty = cpuDifficulty;
+    }
     renderScorePips(p1Pips, match.scores.p1, match.config.roundsToWin, "p1");
     renderScorePips(p2Pips, match.scores.p2, match.config.roundsToWin, "p2");
 
@@ -717,7 +853,152 @@ function mountArena(canvas: HTMLCanvasElement): void {
   populateDifficultyBar(difficultyBar, true);
   syncDifficultyUI();
 
-  const enterArena = (nextMode: GameMode): void => {
+  const enterOnlineRoom = (code: string): void => {
+    onlineClient?.disconnect();
+    onlineClient = null;
+    onlineSnapshot = null;
+    onlineRenderWorld = createDojoWorld("one-dummy");
+
+    mode = "online";
+    currentScreen = "arena";
+    controller.cancel();
+    resetFxState(fx);
+    pendingResetTimer = null;
+    accumulator = 0;
+    lastCountdownCue = "";
+    setBanner(null);
+    matchOverOverlay?.classList.add("hidden");
+    matchOverNote?.classList.add("hidden");
+
+    homeScreen?.classList.add("hidden");
+    arenaScreen?.classList.remove("hidden");
+    dojoBar?.classList.add("hidden");
+    cpuPanel?.classList.add("hidden");
+    arenaDifficultyRow?.classList.add("hidden");
+    onlineWarmupBar?.classList.remove("hidden");
+    resetBtn?.classList.add("hidden");
+
+    if (arenaModeTitle) {
+      arenaModeTitle.textContent = `ONLINE · ${code}`;
+    }
+    document.title = `Sumo Superdash — Ring ${code}`;
+
+    const client = new MultiplayerClient({
+      roomCode: code,
+      displayName: activeProfile ? activeProfile.username : "Guest",
+      customization: activeCustomization,
+      token: profileController?.getToken() ?? null,
+      onWelcome: () => {
+        syncOnlineHudUI();
+      },
+      onRoomStatus: (msg) => {
+        if (msg.status === "opponent_left") {
+          controller.cancel();
+          setBanner("Opponent left the ring.");
+        } else if (msg.reason === "rematch_started") {
+          setBanner(null);
+          matchOverNote?.classList.add("hidden");
+        }
+        syncOnlineHudUI();
+      },
+      onState: (snap, prev) => {
+        const prevPhase = prev?.phase ?? null;
+        onlineSnapshot = snap;
+        if (prevPhase !== snap.phase) {
+          if (snap.phase !== "playing" && snap.phase !== "warmup") {
+            controller.cancel();
+          }
+          if (snap.phase === "round_over" && snap.lastRoundResult) {
+            const p1Name = onlineClient?.players.p1?.displayName ?? "Player 1";
+            const p2Name = onlineClient?.players.p2?.displayName ?? "Player 2";
+            const res = snap.lastRoundResult;
+            const msg =
+              res.outcome === "draw"
+                ? "DOUBLE RING-OUT! Replay round…"
+                : res.outcome === "p1_win"
+                  ? `ROUND ${res.roundNumber} — ${p1Name.toUpperCase()} WINS!`
+                  : `ROUND ${res.roundNumber} — ${p2Name.toUpperCase()} WINS!`;
+            setBanner(msg);
+          } else if (snap.phase === "countdown" || snap.phase === "match_over") {
+            setBanner(null);
+          }
+
+          if (snap.phase === "match_over" && prevPhase === "playing") {
+            const mySeat = onlineClient?.seat ?? "p1";
+            sound.playRingOut(snap.matchWinnerId === mySeat);
+            if (activeProfile) {
+              void profileController?.refreshProfile().then(() => {
+                if (matchOverNote && onlineSnapshot?.phase === "match_over") {
+                  matchOverNote.textContent = "Online match saved to your record!";
+                  matchOverNote.classList.remove("hidden");
+                }
+              });
+            }
+          }
+          syncOnlineHudUI();
+        }
+      },
+      onEvents: (events) => {
+        for (let i = 0; i < events.length; i++) {
+          const ev = events[i];
+          if (ev.kind === "dash") {
+            const body = findBody(onlineRenderWorld, ev.bodyId);
+            if (body) {
+              spawnDashFx(fx, body, {
+                applied: true,
+                clampedAnchor: { x: 0, y: 0 },
+                clampedPull: { x: 0, y: 0 },
+                strength: ev.strength,
+                leverFraction: ev.leverFraction,
+                linearImpulse: { x: 0, y: 0 },
+                angularImpulse: 0,
+                deltaVx: ev.deltaVx,
+                deltaVy: ev.deltaVy,
+                deltaAngularVelocity: ev.deltaAngularVelocity,
+              });
+            }
+            sound.playDash(ev.strength, ev.leverFraction >= 0.14);
+          } else if (ev.kind === "collision") {
+            spawnCollisionFx(fx, ev.event);
+            sound.playCollision(ev.event.impactSpeed);
+          } else if (ev.kind === "grab_start") {
+            sound.playGrabStart();
+          } else if (ev.kind === "grab_break") {
+            spawnGrabBreakFx(fx, onlineRenderWorld, ev.event);
+            if (ev.event.reason === "force_break" || ev.event.reason === "timeout") {
+              sound.playGrabBreak();
+            }
+          } else if (ev.kind === "ring_out") {
+            const outBody = findBody(onlineRenderWorld, ev.bodyId);
+            if (outBody) spawnRingOutFx(fx, outBody);
+            const mySeat = onlineClient?.seat ?? "p1";
+            sound.playRingOut(ev.bodyId !== mySeat);
+          }
+        }
+      },
+      onError: (err) => {
+        setBanner(err.message);
+      },
+      onDisconnect: (reason) => {
+        if (currentScreen === "arena" && mode === "online") {
+          setBanner(reason || "Disconnected from ring.");
+        }
+      },
+    });
+
+    onlineClient = client;
+    syncOnlineHudUI();
+    client.connect();
+
+    handleResize();
+    requestAnimationFrame(handleResize);
+  };
+
+  const enterArena = (nextMode: "dojo" | "cpu"): void => {
+    onlineClient?.disconnect();
+    onlineClient = null;
+    onlineSnapshot = null;
+
     mode = nextMode;
     currentScreen = "arena";
     controller.cancel();
@@ -729,10 +1010,13 @@ function mountArena(canvas: HTMLCanvasElement): void {
 
     homeScreen?.classList.add("hidden");
     arenaScreen?.classList.remove("hidden");
+    onlineWarmupBar?.classList.add("hidden");
+    resetBtn?.classList.remove("hidden");
 
     const isDojo = mode === "dojo";
     dojoBar?.classList.toggle("hidden", !isDojo);
     cpuPanel?.classList.toggle("hidden", isDojo);
+    arenaDifficultyRow?.classList.toggle("hidden", isDojo);
     if (arenaModeTitle) {
       arenaModeTitle.textContent = isDojo ? "PRACTICE DOJO" : "1P VS. CPU";
     }
@@ -741,6 +1025,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
       resetBtn.title = isDojo ? "Reset ring (R)" : "Restart match (R)";
     }
 
+    syncPlayerNameUI();
     if (isDojo) {
       document.title = "Sumo Superdash — Practice Dojo";
       matchOverOverlay?.classList.add("hidden");
@@ -757,6 +1042,11 @@ function mountArena(canvas: HTMLCanvasElement): void {
   };
 
   const returnToHome = (): void => {
+    if (onlineClient) {
+      onlineClient.disconnect();
+      onlineClient = null;
+      onlineSnapshot = null;
+    }
     currentScreen = "home";
     controller.cancel();
     resetFxState(fx);
@@ -764,11 +1054,18 @@ function mountArena(canvas: HTMLCanvasElement): void {
     accumulator = 0;
     setBanner(null);
     matchOverOverlay?.classList.add("hidden");
+    onlineWarmupBar?.classList.add("hidden");
+    resetBtn?.classList.remove("hidden");
     syncCountdownUI();
 
     arenaScreen?.classList.add("hidden");
     homeScreen?.classList.remove("hidden");
     document.title = "Sumo Superdash";
+    if (window.location.search.includes("room=")) {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete("room");
+      window.history.replaceState({}, "", cleanUrl.toString());
+    }
     syncHomeProfileCard();
   };
 
@@ -803,6 +1100,10 @@ function mountArena(canvas: HTMLCanvasElement): void {
     getControlledBodyId: getActivePlayerId,
     isInputEnabled,
     onPull: (input) => {
+      if (mode === "online") {
+        onlineClient?.sendPull(input);
+        return;
+      }
       const world = getActiveWorld();
       const body = findBody(world, input.bodyId);
       const result =
@@ -815,6 +1116,10 @@ function mountArena(canvas: HTMLCanvasElement): void {
       }
     },
     onGrabStart: () => {
+      if (mode === "online") {
+        onlineClient?.sendGrabStart();
+        return;
+      }
       const result =
         mode === "dojo"
           ? startGrab(dojoWorld, DOJO_PLAYER_ID)
@@ -826,6 +1131,10 @@ function mountArena(canvas: HTMLCanvasElement): void {
       }
     },
     onGrabRelease: () => {
+      if (mode === "online") {
+        onlineClient?.sendGrabRelease();
+        return;
+      }
       if (mode === "dojo") {
         releaseGrab(dojoWorld, DOJO_PLAYER_ID);
       } else {
@@ -858,10 +1167,20 @@ function mountArena(canvas: HTMLCanvasElement): void {
   });
   backToMenuBtn?.addEventListener("click", returnToHome);
   matchOverMenuBtn?.addEventListener("click", returnToHome);
-  rematchBtn?.addEventListener("click", () => restartCpuMatch());
+  rematchBtn?.addEventListener("click", () => {
+    if (mode === "online") {
+      onlineClient?.sendRematch();
+      if (rematchBtn instanceof HTMLButtonElement) {
+        rematchBtn.textContent = "Waiting…";
+        rematchBtn.disabled = true;
+      }
+      return;
+    }
+    restartCpuMatch();
+  });
 
   const handlePrimaryReset = (): void => {
-    if (currentScreen !== "arena") return;
+    if (currentScreen !== "arena" || mode === "online") return;
     if (mode === "dojo") {
       resetDojo();
     } else {
@@ -971,144 +1290,152 @@ function mountArena(canvas: HTMLCanvasElement): void {
       return;
     }
 
-    accumulator += frameDt;
-    while (accumulator >= fixedDt) {
-      accumulator -= fixedDt;
+    if (mode === "online") {
+      const interpolated = onlineClient?.getRenderWorld(now);
+      if (interpolated) {
+        onlineRenderWorld = interpolated;
+        sampleBodyMotionFx(fx, onlineRenderWorld, frameDt);
+      }
+    } else {
+      accumulator += frameDt;
+      while (accumulator >= fixedDt) {
+        accumulator -= fixedDt;
 
-      if (mode === "dojo") {
-        const step = stepWorld(dojoWorld, fixedDt);
+        if (mode === "dojo") {
+          const step = stepWorld(dojoWorld, fixedDt);
 
-        for (let i = 0; i < step.collisions.length; i++) {
-          const col = step.collisions[i];
-          spawnCollisionFx(fx, col);
-          sound.playCollision(col.impactSpeed);
-        }
-
-        for (let i = 0; i < step.grabBreaks.length; i++) {
-          const brk = step.grabBreaks[i];
-          spawnGrabBreakFx(fx, dojoWorld, brk);
-          if (brk.reason === "force_break" || brk.reason === "timeout") {
-            sound.playGrabBreak();
-          }
-        }
-
-        sampleBodyMotionFx(fx, dojoWorld, fixedDt);
-
-        if (step.ringOuts.length > 0) {
-          for (let i = 0; i < step.ringOuts.length; i++) {
-            const outBody = findBody(dojoWorld, step.ringOuts[i].bodyId);
-            if (outBody) spawnRingOutFx(fx, outBody);
-          }
-
-          const targetOuts = step.ringOuts.filter((r) => r.bodyId !== DOJO_PLAYER_ID);
-          sound.playRingOut(targetOuts.length > 0);
-          if (targetOuts.length > 0) {
-            sessionRingOuts += targetOuts.length;
-            updateKoCounter();
-          }
-
-          const status = getDojoRoundStatus(dojoWorld, DOJO_PLAYER_ID);
-          if (status.playerOut && pendingResetTimer === null) {
-            setBanner("RING OUT! Resetting…");
-            pendingResetTimer = AUTO_RESET_DELAY_SECONDS;
-          } else if (status.allTargetsCleared && pendingResetTimer === null) {
-            setBanner(
-              status.targetCount > 1
-                ? `ALL ${status.targetCount} CLEARED! Resetting…`
-                : "DUMMY OUT! Nice throw!",
-            );
-            pendingResetTimer = AUTO_RESET_DELAY_SECONDS;
-          } else if (targetOuts.length > 0 && pendingResetTimer === null) {
-            setBanner(
-              `RING OUT! (${status.ringedOutTargets}/${status.targetCount})`,
-              PARTIAL_BANNER_SECONDS,
-            );
-          }
-        }
-      } else {
-        const botRes = stepMatchBot(match, cpuBot, fixedDt);
-        if (botRes.pullResult?.applied) {
-          const cpuBody = findBody(match.world, MATCH_OPPONENT_ID);
-          if (cpuBody) {
-            spawnDashFx(fx, cpuBody, botRes.pullResult);
-            sound.playDash(
-              botRes.pullResult.strength,
-              botRes.pullResult.leverFraction >= 0.14,
-            );
-          }
-        } else if (botRes.action === "grab_start") {
-          sound.playGrabStart();
-        }
-
-        const matchStep = stepMatch(match, fixedDt);
-
-        if (matchStep.step) {
-          for (let i = 0; i < matchStep.step.collisions.length; i++) {
-            const col = matchStep.step.collisions[i];
+          for (let i = 0; i < step.collisions.length; i++) {
+            const col = step.collisions[i];
             spawnCollisionFx(fx, col);
             sound.playCollision(col.impactSpeed);
           }
 
-          for (let i = 0; i < matchStep.step.grabBreaks.length; i++) {
-            const brk = matchStep.step.grabBreaks[i];
-            spawnGrabBreakFx(fx, match.world, brk);
+          for (let i = 0; i < step.grabBreaks.length; i++) {
+            const brk = step.grabBreaks[i];
+            spawnGrabBreakFx(fx, dojoWorld, brk);
             if (brk.reason === "force_break" || brk.reason === "timeout") {
               sound.playGrabBreak();
             }
           }
 
-          for (let i = 0; i < matchStep.step.ringOuts.length; i++) {
-            const outBody = findBody(match.world, matchStep.step.ringOuts[i].bodyId);
-            if (outBody) spawnRingOutFx(fx, outBody);
+          sampleBodyMotionFx(fx, dojoWorld, fixedDt);
+
+          if (step.ringOuts.length > 0) {
+            for (let i = 0; i < step.ringOuts.length; i++) {
+              const outBody = findBody(dojoWorld, step.ringOuts[i].bodyId);
+              if (outBody) spawnRingOutFx(fx, outBody);
+            }
+
+            const targetOuts = step.ringOuts.filter((r) => r.bodyId !== DOJO_PLAYER_ID);
+            sound.playRingOut(targetOuts.length > 0);
+            if (targetOuts.length > 0) {
+              sessionRingOuts += targetOuts.length;
+              updateKoCounter();
+            }
+
+            const status = getDojoRoundStatus(dojoWorld, DOJO_PLAYER_ID);
+            if (status.playerOut && pendingResetTimer === null) {
+              setBanner("RING OUT! Resetting…");
+              pendingResetTimer = AUTO_RESET_DELAY_SECONDS;
+            } else if (status.allTargetsCleared && pendingResetTimer === null) {
+              setBanner(
+                status.targetCount > 1
+                  ? `ALL ${status.targetCount} CLEARED! Resetting…`
+                  : "DUMMY OUT! Nice throw!",
+              );
+              pendingResetTimer = AUTO_RESET_DELAY_SECONDS;
+            } else if (targetOuts.length > 0 && pendingResetTimer === null) {
+              setBanner(
+                `RING OUT! (${status.ringedOutTargets}/${status.targetCount})`,
+                PARTIAL_BANNER_SECONDS,
+              );
+            }
+          }
+        } else {
+          const botRes = stepMatchBot(match, cpuBot, fixedDt);
+          if (botRes.pullResult?.applied) {
+            const cpuBody = findBody(match.world, MATCH_OPPONENT_ID);
+            if (cpuBody) {
+              spawnDashFx(fx, cpuBody, botRes.pullResult);
+              sound.playDash(
+                botRes.pullResult.strength,
+                botRes.pullResult.leverFraction >= 0.14,
+              );
+            }
+          } else if (botRes.action === "grab_start") {
+            sound.playGrabStart();
           }
 
-          sampleBodyMotionFx(fx, match.world, fixedDt);
-        }
+          const matchStep = stepMatch(match, fixedDt);
 
-        if (matchStep.roundFinished) {
-          sound.playRingOut(matchStep.roundFinished.outcome === "p1_win");
-        }
+          if (matchStep.step) {
+            for (let i = 0; i < matchStep.step.collisions.length; i++) {
+              const col = matchStep.step.collisions[i];
+              spawnCollisionFx(fx, col);
+              sound.playCollision(col.impactSpeed);
+            }
 
-        if (matchStep.matchFinished && !matchResultRecorded) {
-          matchResultRecorded = true;
-          const token = profileController?.getToken();
-          if (token) {
-            const won = match.matchWinnerId === MATCH_PLAYER_ID;
-            const ringOuts = match.scores.p1;
-            void submitMatchResult(token, {
-              mode: "cpu",
-              won,
-              ringOuts,
-              difficulty: cpuDifficulty,
-            }).then((updatedStats) => {
-              if (updatedStats) {
-                profileController?.updateStats(updatedStats);
-                if (matchOverNote && match.phase === "match_over") {
-                  matchOverNote.textContent =
-                    updatedStats.currentStreak > 1
-                      ? `Record saved! ${updatedStats.currentStreak}-win streak!`
-                      : "Match result saved to your record!";
-                  matchOverNote.classList.remove("hidden");
-                }
+            for (let i = 0; i < matchStep.step.grabBreaks.length; i++) {
+              const brk = matchStep.step.grabBreaks[i];
+              spawnGrabBreakFx(fx, match.world, brk);
+              if (brk.reason === "force_break" || brk.reason === "timeout") {
+                sound.playGrabBreak();
               }
-            });
-          }
-        }
+            }
 
-        if (matchStep.phaseChanged) {
-          if (match.phase !== "playing") {
-            controller.cancel();
+            for (let i = 0; i < matchStep.step.ringOuts.length; i++) {
+              const outBody = findBody(match.world, matchStep.step.ringOuts[i].bodyId);
+              if (outBody) spawnRingOutFx(fx, outBody);
+            }
+
+            sampleBodyMotionFx(fx, match.world, fixedDt);
           }
-          if (match.phase === "countdown") {
-            resetBotState(cpuBot, cpuDifficulty);
-            resetFxState(fx);
+
+          if (matchStep.roundFinished) {
+            sound.playRingOut(matchStep.roundFinished.outcome === "p1_win");
           }
-          if (match.phase === "round_over" && matchStep.roundFinished) {
-            setBanner(formatRoundBanner(matchStep.roundFinished));
-          } else if (match.phase === "countdown" || match.phase === "match_over") {
-            setBanner(null);
+
+          if (matchStep.matchFinished && !matchResultRecorded) {
+            matchResultRecorded = true;
+            const token = profileController?.getToken();
+            if (token) {
+              const won = match.matchWinnerId === MATCH_PLAYER_ID;
+              const ringOuts = match.scores.p1;
+              void submitMatchResult(token, {
+                mode: "cpu",
+                won,
+                ringOuts,
+                difficulty: cpuDifficulty,
+              }).then((updatedStats) => {
+                if (updatedStats) {
+                  profileController?.updateStats(updatedStats);
+                  if (matchOverNote && match.phase === "match_over") {
+                    matchOverNote.textContent =
+                      updatedStats.currentStreak > 1
+                        ? `Record saved! ${updatedStats.currentStreak}-win streak!`
+                        : "Match result saved to your record!";
+                    matchOverNote.classList.remove("hidden");
+                  }
+                }
+              });
+            }
           }
-          syncMatchHudUI();
+
+          if (matchStep.phaseChanged) {
+            if (match.phase !== "playing") {
+              controller.cancel();
+            }
+            if (match.phase === "countdown") {
+              resetBotState(cpuBot, cpuDifficulty);
+              resetFxState(fx);
+            }
+            if (match.phase === "round_over" && matchStep.roundFinished) {
+              setBanner(formatRoundBanner(matchStep.roundFinished));
+            } else if (match.phase === "countdown" || match.phase === "match_over") {
+              setBanner(null);
+            }
+            syncMatchHudUI();
+          }
         }
       }
     }
@@ -1144,34 +1471,62 @@ function mountArena(canvas: HTMLCanvasElement): void {
     syncGrabButtonUI(grabbableTargetId);
 
     const playerLabel = getPlayerDisplayName().toUpperCase();
+    let bodyLabels: Record<string, string>;
+    let bodyStyles: Record<string, WrestlerStyle>;
+
+    if (mode === "online" && onlineClient) {
+      const p1 = onlineClient.players.p1;
+      const p2 = onlineClient.players.p2;
+      bodyLabels = {
+        p1: (p1?.displayName ?? "PLAYER 1").toUpperCase(),
+        p2: (p2?.displayName ?? "PLAYER 2").toUpperCase(),
+      };
+      bodyStyles = {
+        p1: p1
+          ? resolveWrestlerVisuals(p1.customization)
+          : playerWrestlerStyle,
+        p2: p2
+          ? resolveWrestlerVisuals(p2.customization)
+          : { mawashiColor: "#2563eb" },
+      };
+    } else if (mode === "cpu") {
+      bodyLabels = {
+        [MATCH_PLAYER_ID]: playerLabel,
+        [MATCH_OPPONENT_ID]: getDifficultyBadge(cpuDifficulty),
+      };
+      bodyStyles = {
+        [MATCH_PLAYER_ID]: playerWrestlerStyle,
+        [MATCH_OPPONENT_ID]: CPU_STYLES[cpuDifficulty],
+      };
+    } else {
+      bodyLabels = {
+        [DOJO_PLAYER_ID]: playerLabel,
+      };
+      bodyStyles = {
+        [DOJO_PLAYER_ID]: playerWrestlerStyle,
+      };
+    }
+
     renderWorld(ctx, activeWorld, transform, {
       playerId: activePlayerId,
       aim: controller.getAimOverlay(),
       impacts: [],
       fx,
       grabbableTargetId,
-      bodyLabels:
-        mode === "cpu"
-          ? {
-              [MATCH_PLAYER_ID]: playerLabel,
-              [MATCH_OPPONENT_ID]: getDifficultyBadge(cpuDifficulty),
-            }
-          : {
-              [DOJO_PLAYER_ID]: playerLabel,
-            },
-      bodyStyles:
-        mode === "cpu"
-          ? {
-              [MATCH_PLAYER_ID]: playerWrestlerStyle,
-              [MATCH_OPPONENT_ID]: CPU_STYLES[cpuDifficulty],
-            }
-          : {
-              [DOJO_PLAYER_ID]: playerWrestlerStyle,
-            },
+      bodyLabels,
+      bodyStyles,
     });
 
     requestAnimationFrame(frame);
   };
+
+  // Auto-join if the user opened a shared ?room=XXXX invite link
+  const initialRoomParam = new URLSearchParams(window.location.search).get("room");
+  const initialRoomCode = normalizeRoomCode(initialRoomParam);
+  if (initialRoomCode) {
+    if (onlineCodeInput) onlineCodeInput.value = initialRoomCode;
+    enterOnlineRoom(initialRoomCode);
+  }
 
   requestAnimationFrame(frame);
 }

@@ -8,6 +8,7 @@ import {
 import { RoomEngine } from "../shared/room-engine";
 import type { WorkerBindings } from "./index";
 import { authenticateRequest, mapRowToProfile } from "./profiles";
+import { recordProfileMatchStat } from "./stats";
 
 const SIM_HZ = 60;
 const SIM_DT = 1 / SIM_HZ;
@@ -30,6 +31,7 @@ export class SumoRoom extends DurableObject<WorkerBindings> {
   private lastActivityMs = Date.now();
   private lastStepTimeMs = Date.now();
   private simAccumulator = 0;
+  private matchStatsRecorded = false;
 
   constructor(ctx: DurableObjectState, env: WorkerBindings) {
     super(ctx, env);
@@ -60,6 +62,9 @@ export class SumoRoom extends DurableObject<WorkerBindings> {
     server.serializeAttachment(attachment);
 
     this.touchActivity();
+    if (added.startedMatch) {
+      this.matchStatsRecorded = false;
+    }
     this.sendJson(server, added.welcome);
     this.broadcast(added.statusBroadcast);
     this.broadcast(engine.buildStateSnapshot(Date.now()));
@@ -141,6 +146,7 @@ export class SumoRoom extends DurableObject<WorkerBindings> {
       this.broadcast(handled.statusBroadcast);
     }
     if (handled.rematchStarted) {
+      this.matchStatsRecorded = false;
       this.broadcast(engine.buildStateSnapshot(Date.now()));
     }
 
@@ -278,6 +284,10 @@ export class SumoRoom extends DurableObject<WorkerBindings> {
       if (tickOut.phaseChanged || tickOut.matchFinished) {
         shouldBroadcastState = true;
       }
+      if (tickOut.matchFinished && tickOut.matchWinnerSeat && !this.matchStatsRecorded) {
+        this.matchStatsRecorded = true;
+        void this.persistOnlineMatchStats(tickOut.matchWinnerSeat);
+      }
       if (this.engine.tickCount % SNAPSHOT_EVERY_N_TICKS === 0) {
         shouldBroadcastState = true;
       }
@@ -288,6 +298,30 @@ export class SumoRoom extends DurableObject<WorkerBindings> {
     }
     if (shouldBroadcastState) {
       this.broadcast(this.engine.buildStateSnapshot(now));
+    }
+  }
+
+  private async persistOnlineMatchStats(winnerSeat: RoomSeat): Promise<void> {
+    if (!this.env?.DB || !this.engine) return;
+    const scores = { ...this.engine.match.scores };
+    const sockets = this.ctx.getWebSockets();
+
+    for (let i = 0; i < sockets.length; i++) {
+      const attachment = sockets[i].deserializeAttachment() as SocketAttachment | null;
+      if (!attachment?.seat || !attachment.profileId) continue;
+
+      const won = attachment.seat === winnerSeat;
+      const ringOuts = attachment.seat === "p1" ? scores.p1 : scores.p2;
+      try {
+        await recordProfileMatchStat(this.env.DB, attachment.profileId, {
+          mode: "online",
+          won,
+          ringOuts,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Unknown D1 error";
+        console.error(JSON.stringify({ event: "online_stats_error", message }));
+      }
     }
   }
 
