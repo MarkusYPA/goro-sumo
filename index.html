@@ -39,6 +39,19 @@
           <div class="header-icons">
             <button
               type="button"
+              class="btn-profile"
+              id="profile-btn"
+              title="Playing as Guest (click to claim a username or sign in)"
+            >
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="8" r="4"></circle>
+                <path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"></path>
+              </svg>
+              <span id="profile-btn-label">Guest</span>
+            </button>
+
+            <button
+              type="button"
               class="btn-icon"
               id="sound-toggle"
               aria-pressed="false"
@@ -81,7 +94,7 @@
           <div class="match-hud" id="match-hud" aria-label="Match scoreboard">
             <div class="score-side score-p1">
               <span class="mawashi-dot p1" aria-hidden="true"></span>
-              <span class="fighter-name">YOU</span>
+              <span class="fighter-name" id="p1-fighter-name">YOU</span>
               <div class="round-pips" id="p1-pips" aria-label="Your round wins"></div>
             </div>
 
@@ -179,6 +192,156 @@
         </div>
       </footer>
     </main>
+
+    <div
+      class="modal-backdrop hidden"
+      id="profile-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="profile-modal-title"
+    >
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="profile-modal-title">Wrestler Profile</h2>
+          <button
+            type="button"
+            class="btn-dismiss"
+            id="profile-close"
+            aria-label="Close profile dialog"
+          >
+            &times;
+          </button>
+        </div>
+
+        <p class="modal-feedback hidden" id="profile-feedback" role="status"></p>
+
+        <div id="profile-guest-view">
+          <p class="modal-subtitle">
+            No email needed. Claim a username to save your wrestler and track wins.
+          </p>
+
+          <div class="modal-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              class="modal-tab active"
+              id="profile-tab-register"
+              aria-selected="true"
+            >
+              Claim Username
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="modal-tab"
+              id="profile-tab-login"
+              aria-selected="false"
+            >
+              Sign In (PIN)
+            </button>
+          </div>
+
+          <form class="profile-form" id="profile-register-form" novalidate>
+            <label class="form-field">
+              <span>Wrestler Name</span>
+              <input
+                type="text"
+                id="reg-username"
+                name="username"
+                minlength="2"
+                maxlength="16"
+                autocomplete="username"
+                placeholder="e.g. MochiKing"
+                required
+              />
+            </label>
+
+            <label class="form-field">
+              <span>4-Digit PIN <small>(optional — for signing in on another device)</small></span>
+              <input
+                type="password"
+                id="reg-pin"
+                name="pin"
+                inputmode="numeric"
+                pattern="[0-9]{4}"
+                maxlength="4"
+                autocomplete="new-password"
+                placeholder="Optional 4 digits"
+              />
+            </label>
+
+            <button type="submit" class="btn-primary modal-submit">Claim Username</button>
+          </form>
+
+          <form class="profile-form hidden" id="profile-login-form" novalidate>
+            <label class="form-field">
+              <span>Wrestler Name</span>
+              <input
+                type="text"
+                id="login-username"
+                name="username"
+                minlength="2"
+                maxlength="16"
+                autocomplete="username"
+                placeholder="Your claimed username"
+                required
+              />
+            </label>
+
+            <label class="form-field">
+              <span>4-Digit PIN</span>
+              <input
+                type="password"
+                id="login-pin"
+                name="pin"
+                inputmode="numeric"
+                pattern="[0-9]{4}"
+                maxlength="4"
+                autocomplete="current-password"
+                placeholder="4 digits"
+                required
+              />
+            </label>
+
+            <button type="submit" class="btn-primary modal-submit">Sign In</button>
+          </form>
+        </div>
+
+        <div class="hidden" id="profile-signedin-view">
+          <div class="profile-summary">
+            <span class="profile-signedin-label">Signed in as</span>
+            <strong class="profile-signedin-name" id="profile-signedin-name"></strong>
+            <span class="pin-status-badge" id="profile-pin-status">No PIN set yet</span>
+          </div>
+
+          <form class="profile-form" id="profile-pin-form" novalidate>
+            <label class="form-field">
+              <span>Cross-Device 4-Digit PIN</span>
+              <input
+                type="password"
+                id="update-pin-input"
+                name="pin"
+                inputmode="numeric"
+                pattern="[0-9]{4}"
+                maxlength="4"
+                autocomplete="new-password"
+                placeholder="Enter 4 digits"
+                required
+              />
+            </label>
+
+            <div class="modal-actions-row">
+              <button type="submit" class="btn-primary" id="profile-pin-submit">
+                Save 4-Digit PIN
+              </button>
+              <button type="button" class="btn-secondary" id="profile-signout-btn">
+                Sign Out
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
 
     <script type="module" src="/src/client/main.ts"></script>
   </body>

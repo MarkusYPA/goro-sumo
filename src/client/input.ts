@@ -421,6 +421,15 @@ export class DirectPullController {
 
   private readonly handleKeyDown = (e: KeyboardEvent): void => {
     if (e.repeat) return;
+    if (
+      e.target instanceof HTMLElement &&
+      (e.target.tagName === "INPUT" ||
+        e.target.tagName === "TEXTAREA" ||
+        e.target.tagName === "SELECT" ||
+        e.target.isContentEditable)
+    ) {
+      return;
+    }
     if (e.code === "Space" || e.key === "g" || e.key === "G") {
       e.preventDefault();
       this.addGrabSource(`key-${e.code}`);
