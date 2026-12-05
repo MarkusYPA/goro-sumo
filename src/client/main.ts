@@ -7,6 +7,20 @@ import {
   type DojoPresetId,
 } from "../shared/dojo";
 import {
+  MATCH_OPPONENT_ID,
+  MATCH_PLAYER_ID,
+  applyMatchPull,
+  canAcceptMatchInput,
+  createMatchState,
+  getCountdownCue,
+  releaseMatchGrab,
+  resetMatch,
+  startMatchGrab,
+  stepMatch,
+  type MatchState,
+  type RoundResult,
+} from "../shared/match";
+import {
   DEFAULT_PHYSICS_CONFIG,
   applyPull,
   findBody,
@@ -25,6 +39,8 @@ import {
   type ArenaTransform,
   type ImpactFlash,
 } from "./renderer";
+
+type GameMode = "dojo" | "cpu";
 
 const MAX_FRAME_DT = 0.05;
 const AUTO_RESET_DELAY_SECONDS = 1.25;
@@ -90,11 +106,51 @@ function setupControlsHint(): void {
   });
 }
 
-function mountDojo(canvas: HTMLCanvasElement): void {
+function renderScorePips(
+  container: HTMLElement | null,
+  wins: number,
+  roundsToWin: number,
+  sideClass: "p1" | "p2",
+): void {
+  if (!container) return;
+  container.replaceChildren();
+  for (let i = 0; i < roundsToWin; i++) {
+    const pip = document.createElement("span");
+    pip.className = `round-pip ${sideClass}${i < wins ? " won" : ""}`;
+    container.appendChild(pip);
+  }
+}
+
+function formatRoundBanner(result: RoundResult): string {
+  if (result.outcome === "draw") {
+    return "DOUBLE RING-OUT! Replay round…";
+  }
+  if (result.outcome === "p1_win") {
+    return `ROUND ${result.roundNumber} — YOU WIN!`;
+  }
+  return `ROUND ${result.roundNumber} — CPU WINS!`;
+}
+
+function mountArena(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
+  const modeDojoBtn = document.getElementById("mode-dojo");
+  const modeCpuBtn = document.getElementById("mode-cpu");
+  const dojoBar = document.getElementById("dojo-bar");
+  const matchHud = document.getElementById("match-hud");
+  const p1Pips = document.getElementById("p1-pips");
+  const p2Pips = document.getElementById("p2-pips");
+  const roundBadge = document.getElementById("round-badge");
+
   const banner = document.getElementById("ringout-banner");
+  const countdownEl = document.getElementById("countdown-overlay");
+  const matchOverOverlay = document.getElementById("match-over-overlay");
+  const matchOverTitle = document.getElementById("match-over-title");
+  const matchOverScore = document.getElementById("match-over-score");
+  const rematchBtn = document.getElementById("rematch-btn");
+  const backToDojoBtn = document.getElementById("back-to-dojo-btn");
+
   const resetBtn = document.getElementById("reset-btn");
   const presetBar = document.getElementById("preset-bar");
   const koCountEl = document.getElementById("ko-count");
@@ -102,8 +158,11 @@ function mountDojo(canvas: HTMLCanvasElement): void {
   const grabLabel = document.getElementById("grab-label");
   const grabMeter = document.getElementById("grab-meter");
 
+  let mode: GameMode = "dojo";
   let activePreset: DojoPresetId = "one-dummy";
-  let world: WorldState = createDojoWorld(activePreset);
+  let dojoWorld: WorldState = createDojoWorld(activePreset);
+  const match: MatchState = createMatchState();
+
   let transform: ArenaTransform = syncCanvasSize(canvas);
   let impacts: ImpactFlash[] = [];
   let sessionRingOuts = 0;
@@ -111,8 +170,15 @@ function mountDojo(canvas: HTMLCanvasElement): void {
   let bannerHideTimer: number | null = null;
   let grabFeedbackTimer = 0;
   let lastGrabVisualKey = "";
+  let lastCountdownCue = "";
   let accumulator = 0;
   let lastFrameTime = performance.now();
+
+  const getActiveWorld = (): WorldState => (mode === "dojo" ? dojoWorld : match.world);
+  const getActivePlayerId = (): string =>
+    mode === "dojo" ? DOJO_PLAYER_ID : MATCH_PLAYER_ID;
+  const isInputEnabled = (): boolean =>
+    mode === "dojo" || canAcceptMatchInput(match);
 
   const setBanner = (
     message: string | null,
@@ -129,21 +195,111 @@ function mountDojo(canvas: HTMLCanvasElement): void {
     banner.classList.add("visible");
   };
 
+  const syncCountdownUI = (): void => {
+    if (!countdownEl) return;
+    const cue = mode === "cpu" ? (getCountdownCue(match) ?? "") : "";
+    if (cue === lastCountdownCue) return;
+    lastCountdownCue = cue;
+
+    if (!cue) {
+      countdownEl.textContent = "";
+      countdownEl.classList.remove("visible", "go");
+      return;
+    }
+
+    countdownEl.textContent = cue;
+    countdownEl.classList.toggle("go", cue === "SUMO!");
+    countdownEl.classList.add("visible");
+  };
+
+  const syncMatchHudUI = (): void => {
+    renderScorePips(p1Pips, match.scores.p1, match.config.roundsToWin, "p1");
+    renderScorePips(p2Pips, match.scores.p2, match.config.roundsToWin, "p2");
+
+    if (roundBadge) {
+      if (match.phase === "match_over") {
+        roundBadge.textContent = "MATCH OVER";
+      } else if (
+        match.scores.p1 === match.config.roundsToWin - 1 &&
+        match.scores.p2 === match.config.roundsToWin - 1
+      ) {
+        roundBadge.textContent = "FINAL ROUND";
+      } else {
+        roundBadge.textContent = `ROUND ${match.roundNumber}`;
+      }
+    }
+
+    if (matchOverOverlay) {
+      const isOver = mode === "cpu" && match.phase === "match_over";
+      matchOverOverlay.classList.toggle("hidden", !isOver);
+      if (isOver && matchOverTitle && matchOverScore) {
+        const playerWon = match.matchWinnerId === MATCH_PLAYER_ID;
+        matchOverTitle.textContent = playerWon ? "VICTORY!" : "DEFEAT";
+        matchOverTitle.classList.toggle("defeat", !playerWon);
+        matchOverScore.textContent = `YOU ${match.scores.p1} – ${match.scores.p2} CPU`;
+      }
+    }
+  };
+
   const updateKoCounter = (): void => {
     if (koCountEl) {
       koCountEl.textContent = String(sessionRingOuts);
     }
   };
 
-  const resetRing = (presetId: DojoPresetId = activePreset): void => {
+  const resetDojo = (presetId: DojoPresetId = activePreset): void => {
     activePreset = presetId;
     controller.cancel();
-    world = createDojoWorld(activePreset);
+    dojoWorld = createDojoWorld(activePreset);
     impacts = [];
     pendingResetTimer = null;
     accumulator = 0;
     setBanner(null);
     syncPresetButtons();
+  };
+
+  const restartCpuMatch = (): void => {
+    controller.cancel();
+    resetMatch(match);
+    impacts = [];
+    accumulator = 0;
+    setBanner(null);
+    syncMatchHudUI();
+    syncCountdownUI();
+  };
+
+  const setMode = (nextMode: GameMode): void => {
+    if (mode === nextMode) return;
+    mode = nextMode;
+    controller.cancel();
+    impacts = [];
+    pendingResetTimer = null;
+    accumulator = 0;
+    setBanner(null);
+
+    const isDojo = mode === "dojo";
+    modeDojoBtn?.classList.toggle("active", isDojo);
+    modeDojoBtn?.setAttribute("aria-selected", String(isDojo));
+    modeCpuBtn?.classList.toggle("active", !isDojo);
+    modeCpuBtn?.setAttribute("aria-selected", String(!isDojo));
+
+    dojoBar?.classList.toggle("hidden", !isDojo);
+    matchHud?.classList.toggle("hidden", isDojo);
+
+    if (resetBtn) {
+      resetBtn.textContent = isDojo ? "Reset Ring" : "Restart Match";
+      resetBtn.title = isDojo ? "Reset ring (R)" : "Restart match (R)";
+    }
+
+    if (isDojo) {
+      document.title = "Sumo Superdash — Practice Dojo";
+      matchOverOverlay?.classList.add("hidden");
+      syncCountdownUI();
+      resetDojo(activePreset);
+    } else {
+      document.title = "Sumo Superdash — 1P vs. CPU";
+      restartCpuMatch();
+    }
   };
 
   const presetButtons = new Map<DojoPresetId, HTMLButtonElement>();
@@ -162,7 +318,7 @@ function mountDojo(canvas: HTMLCanvasElement): void {
       btn.className = "preset-btn";
       btn.textContent = preset.shortLabel;
       btn.title = preset.description;
-      btn.addEventListener("click", () => resetRing(preset.id));
+      btn.addEventListener("click", () => resetDojo(preset.id));
       presetBar.appendChild(btn);
       presetButtons.set(preset.id, btn);
     }
@@ -172,20 +328,32 @@ function mountDojo(canvas: HTMLCanvasElement): void {
   const controller = new DirectPullController({
     canvas,
     grabButton: grabBtn,
-    getWorld: () => world,
+    getWorld: getActiveWorld,
     getTransform: () => transform,
-    getControlledBodyId: () => DOJO_PLAYER_ID,
+    getControlledBodyId: getActivePlayerId,
+    isInputEnabled,
     onPull: (input) => {
-      applyPull(world, input);
+      if (mode === "dojo") {
+        applyPull(dojoWorld, input);
+      } else {
+        applyMatchPull(match, input);
+      }
     },
     onGrabStart: () => {
-      const result = startGrab(world, DOJO_PLAYER_ID);
+      const result =
+        mode === "dojo"
+          ? startGrab(dojoWorld, DOJO_PLAYER_ID)
+          : startMatchGrab(match, MATCH_PLAYER_ID);
       if (!result.started && result.reason === "no_target_in_reach") {
         grabFeedbackTimer = 0.28;
       }
     },
     onGrabRelease: () => {
-      releaseGrab(world, DOJO_PLAYER_ID);
+      if (mode === "dojo") {
+        releaseGrab(dojoWorld, DOJO_PLAYER_ID);
+      } else {
+        releaseMatchGrab(match, MATCH_PLAYER_ID);
+      }
     },
   });
 
@@ -206,24 +374,50 @@ function mountDojo(canvas: HTMLCanvasElement): void {
     observer.observe(canvas);
   }
 
-  resetBtn?.addEventListener("click", () => resetRing());
+  modeDojoBtn?.addEventListener("click", () => setMode("dojo"));
+  modeCpuBtn?.addEventListener("click", () => setMode("cpu"));
+  rematchBtn?.addEventListener("click", () => restartCpuMatch());
+  backToDojoBtn?.addEventListener("click", () => setMode("dojo"));
+
+  const handlePrimaryReset = (): void => {
+    if (mode === "dojo") {
+      resetDojo();
+    } else {
+      restartCpuMatch();
+    }
+  };
+
+  resetBtn?.addEventListener("click", handlePrimaryReset);
   window.addEventListener("keydown", (e) => {
     if (e.key === "r" || e.key === "R") {
-      resetRing();
+      handlePrimaryReset();
     }
   });
 
   const syncGrabButtonUI = (grabbableTargetId: string | null): void => {
     if (!grabBtn || !grabLabel || !grabMeter) return;
 
-    const player = findBody(world, DOJO_PLAYER_ID);
-    const activeGrab = getActiveGrab(world, DOJO_PLAYER_ID);
+    const world = getActiveWorld();
+    const playerId = getActivePlayerId();
+    const player = findBody(world, playerId);
+    const activeGrab = getActiveGrab(world, playerId);
 
-    let state: "holding" | "warning" | "ready" | "cooldown" | "miss" | "idle" = "idle";
+    let state:
+      | "holding"
+      | "warning"
+      | "ready"
+      | "cooldown"
+      | "miss"
+      | "locked"
+      | "idle" = "idle";
     let label = "GRAB";
     let meterScale = 0;
 
-    if (activeGrab) {
+    if (!isInputEnabled()) {
+      state = "locked";
+      label = match.phase === "countdown" ? "READY" : "GRAB";
+      meterScale = 0;
+    } else if (activeGrab) {
       const remaining = Math.max(
         0,
         1 - activeGrab.elapsed / Math.max(activeGrab.maxDuration, 0.01),
@@ -258,6 +452,7 @@ function mountDojo(canvas: HTMLCanvasElement): void {
     grabMeter.style.transform = `scaleX(${meterScale.toFixed(3)})`;
   };
 
+  syncMatchHudUI();
   const fixedDt = DEFAULT_PHYSICS_CONFIG.fixedDt;
 
   const frame = (now: number): void => {
@@ -267,36 +462,59 @@ function mountDojo(canvas: HTMLCanvasElement): void {
 
     accumulator += frameDt;
     while (accumulator >= fixedDt) {
-      const step = stepWorld(world, fixedDt);
       accumulator -= fixedDt;
 
-      for (let i = 0; i < step.collisions.length; i++) {
-        impacts.push(createImpactFlash(step.collisions[i]));
-      }
+      if (mode === "dojo") {
+        const step = stepWorld(dojoWorld, fixedDt);
 
-      if (step.ringOuts.length > 0) {
-        const targetOuts = step.ringOuts.filter((r) => r.bodyId !== DOJO_PLAYER_ID);
-        if (targetOuts.length > 0) {
-          sessionRingOuts += targetOuts.length;
-          updateKoCounter();
+        for (let i = 0; i < step.collisions.length; i++) {
+          impacts.push(createImpactFlash(step.collisions[i]));
         }
 
-        const status = getDojoRoundStatus(world, DOJO_PLAYER_ID);
-        if (status.playerOut && pendingResetTimer === null) {
-          setBanner("RING OUT! Resetting…");
-          pendingResetTimer = AUTO_RESET_DELAY_SECONDS;
-        } else if (status.allTargetsCleared && pendingResetTimer === null) {
-          setBanner(
-            status.targetCount > 1
-              ? `ALL ${status.targetCount} CLEARED! Resetting…`
-              : "DUMMY OUT! Nice throw!",
-          );
-          pendingResetTimer = AUTO_RESET_DELAY_SECONDS;
-        } else if (targetOuts.length > 0 && pendingResetTimer === null) {
-          setBanner(
-            `RING OUT! (${status.ringedOutTargets}/${status.targetCount})`,
-            PARTIAL_BANNER_SECONDS,
-          );
+        if (step.ringOuts.length > 0) {
+          const targetOuts = step.ringOuts.filter((r) => r.bodyId !== DOJO_PLAYER_ID);
+          if (targetOuts.length > 0) {
+            sessionRingOuts += targetOuts.length;
+            updateKoCounter();
+          }
+
+          const status = getDojoRoundStatus(dojoWorld, DOJO_PLAYER_ID);
+          if (status.playerOut && pendingResetTimer === null) {
+            setBanner("RING OUT! Resetting…");
+            pendingResetTimer = AUTO_RESET_DELAY_SECONDS;
+          } else if (status.allTargetsCleared && pendingResetTimer === null) {
+            setBanner(
+              status.targetCount > 1
+                ? `ALL ${status.targetCount} CLEARED! Resetting…`
+                : "DUMMY OUT! Nice throw!",
+            );
+            pendingResetTimer = AUTO_RESET_DELAY_SECONDS;
+          } else if (targetOuts.length > 0 && pendingResetTimer === null) {
+            setBanner(
+              `RING OUT! (${status.ringedOutTargets}/${status.targetCount})`,
+              PARTIAL_BANNER_SECONDS,
+            );
+          }
+        }
+      } else {
+        const matchStep = stepMatch(match, fixedDt);
+
+        if (matchStep.step) {
+          for (let i = 0; i < matchStep.step.collisions.length; i++) {
+            impacts.push(createImpactFlash(matchStep.step.collisions[i]));
+          }
+        }
+
+        if (matchStep.phaseChanged) {
+          if (match.phase !== "playing") {
+            controller.cancel();
+          }
+          if (match.phase === "round_over" && matchStep.roundFinished) {
+            setBanner(formatRoundBanner(matchStep.roundFinished));
+          } else if (match.phase === "countdown" || match.phase === "match_over") {
+            setBanner(null);
+          }
+          syncMatchHudUI();
         }
       }
     }
@@ -319,22 +537,32 @@ function mountDojo(canvas: HTMLCanvasElement): void {
       }
     }
 
-    if (pendingResetTimer !== null) {
+    if (mode === "dojo" && pendingResetTimer !== null) {
       pendingResetTimer -= frameDt;
       if (pendingResetTimer <= 0) {
-        resetRing();
+        resetDojo();
       }
     }
 
-    const grabbableTarget = findGrabbableTarget(world, DOJO_PLAYER_ID);
+    const activeWorld = getActiveWorld();
+    const activePlayerId = getActivePlayerId();
+    const grabbableTarget = isInputEnabled()
+      ? findGrabbableTarget(activeWorld, activePlayerId)
+      : null;
     const grabbableTargetId = grabbableTarget?.id ?? null;
+
+    syncCountdownUI();
     syncGrabButtonUI(grabbableTargetId);
 
-    renderWorld(ctx, world, transform, {
-      playerId: DOJO_PLAYER_ID,
+    renderWorld(ctx, activeWorld, transform, {
+      playerId: activePlayerId,
       aim: controller.getAimOverlay(),
       impacts,
       grabbableTargetId,
+      bodyLabels:
+        mode === "cpu"
+          ? { [MATCH_PLAYER_ID]: "YOU", [MATCH_OPPONENT_ID]: "CPU" }
+          : undefined,
     });
 
     requestAnimationFrame(frame);
@@ -346,6 +574,6 @@ function mountDojo(canvas: HTMLCanvasElement): void {
 setupControlsHint();
 const canvas = document.getElementById("dohyo");
 if (canvas instanceof HTMLCanvasElement) {
-  mountDojo(canvas);
+  mountArena(canvas);
 }
 void checkWorkerHealth();

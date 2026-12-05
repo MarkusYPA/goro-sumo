@@ -24,6 +24,7 @@ export interface PullControllerOptions {
   getWorld: () => WorldState;
   getTransform: () => ArenaTransform;
   getControlledBodyId: () => string;
+  isInputEnabled?: () => boolean;
   onPull: (input: PullInput) => void;
   onGrabStart?: () => void;
   onGrabRelease?: () => void;
@@ -53,6 +54,7 @@ export class DirectPullController {
   private readonly getWorld: () => WorldState;
   private readonly getTransform: () => ArenaTransform;
   private readonly getControlledBodyId: () => string;
+  private readonly isInputEnabled?: () => boolean;
   private readonly onPull: (input: PullInput) => void;
   private readonly onGrabStart?: () => void;
   private readonly onGrabRelease?: () => void;
@@ -70,6 +72,7 @@ export class DirectPullController {
     this.getWorld = options.getWorld;
     this.getTransform = options.getTransform;
     this.getControlledBodyId = options.getControlledBodyId;
+    this.isInputEnabled = options.isInputEnabled;
     this.onPull = options.onPull;
     this.onGrabStart = options.onGrabStart;
     this.onGrabRelease = options.onGrabRelease;
@@ -94,7 +97,7 @@ export class DirectPullController {
   }
 
   public getAimOverlay(): AimOverlay | null {
-    if (!this.activeDrag) return null;
+    if (!this.activeDrag || !this.isEnabled()) return null;
     const world = this.getWorld();
     const body = findBody(world, this.activeDrag.bodyId);
     if (!body) return null;
@@ -173,7 +176,12 @@ export class DirectPullController {
     window.removeEventListener("blur", this.handleWindowBlur);
   }
 
+  private isEnabled(): boolean {
+    return this.isInputEnabled ? this.isInputEnabled() : true;
+  }
+
   private addGrabSource(source: string): void {
+    if (!this.isEnabled()) return;
     const wasEmpty = this.activeGrabSources.size === 0;
     this.activeGrabSources.add(source);
     if (wasEmpty) {
@@ -220,7 +228,7 @@ export class DirectPullController {
   }
 
   private tryStartDrag(e: PointerEvent): void {
-    if (this.activeDrag) return;
+    if (this.activeDrag || !this.isEnabled()) return;
 
     const world = this.getWorld();
     const bodyId = this.getControlledBodyId();

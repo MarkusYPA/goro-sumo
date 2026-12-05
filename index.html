@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>Sumo Superdash — Practice Dojo</title>
+    <title>Sumo Superdash</title>
     <link rel="stylesheet" href="/src/client/style.css" />
   </head>
   <body>
@@ -14,25 +14,65 @@
       <header class="top-bar">
         <div class="brand-row">
           <h1>SUMO SUPERDASH</h1>
-          <span class="mode-pill">Practice Dojo</span>
-          <div class="top-actions">
-            <span class="ko-counter" id="ko-counter" title="Session ring-outs">
-              Ring-Outs: <strong id="ko-count">0</strong>
-            </span>
+
+          <div class="mode-switcher" role="tablist" aria-label="Game mode">
             <button
               type="button"
-              class="btn-help"
-              id="help-toggle"
-              aria-expanded="true"
-              aria-controls="controls-hint"
-              title="Toggle controls guide"
+              role="tab"
+              class="mode-btn active"
+              id="mode-dojo"
+              aria-selected="true"
             >
-              ?
+              Practice Dojo
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="mode-btn"
+              id="mode-cpu"
+              aria-selected="false"
+            >
+              1P vs. CPU
             </button>
           </div>
+
+          <button
+            type="button"
+            class="btn-help"
+            id="help-toggle"
+            aria-expanded="true"
+            aria-controls="controls-hint"
+            title="Toggle controls guide"
+          >
+            ?
+          </button>
         </div>
 
-        <nav class="preset-bar" id="preset-bar" aria-label="Practice Dojo presets"></nav>
+        <div class="dojo-bar" id="dojo-bar">
+          <nav class="preset-bar" id="preset-bar" aria-label="Practice Dojo presets"></nav>
+          <span class="ko-counter" id="ko-counter" title="Session ring-outs">
+            Ring-Outs: <strong id="ko-count">0</strong>
+          </span>
+        </div>
+
+        <div class="match-hud hidden" id="match-hud" aria-label="Match scoreboard">
+          <div class="score-side score-p1">
+            <span class="mawashi-dot p1" aria-hidden="true"></span>
+            <span class="fighter-name">YOU</span>
+            <div class="round-pips" id="p1-pips" aria-label="Your round wins"></div>
+          </div>
+
+          <div class="round-meta">
+            <span class="round-badge" id="round-badge">ROUND 1</span>
+            <span class="format-label">BEST OF 3</span>
+          </div>
+
+          <div class="score-side score-p2">
+            <div class="round-pips" id="p2-pips" aria-label="CPU round wins"></div>
+            <span class="fighter-name">CPU</span>
+            <span class="mawashi-dot p2" aria-hidden="true"></span>
+          </div>
+        </div>
 
         <aside class="controls-hint" id="controls-hint" role="note">
           <span class="hint-text">
@@ -58,9 +98,30 @@
           id="dohyo"
           width="600"
           height="600"
-          aria-label="Sumo Superdash Practice Dojo arena"
+          aria-label="Sumo Superdash arena"
         ></canvas>
         <div class="ringout-banner" id="ringout-banner" role="status" aria-live="polite"></div>
+        <div class="countdown-overlay" id="countdown-overlay" aria-live="assertive"></div>
+
+        <div
+          class="match-over-overlay hidden"
+          id="match-over-overlay"
+          role="dialog"
+          aria-modal="false"
+          aria-labelledby="match-over-title"
+        >
+          <div class="match-over-card">
+            <p class="match-over-kicker">BEST OF 3 COMPLETE</p>
+            <h2 class="match-over-title" id="match-over-title">VICTORY!</h2>
+            <p class="match-over-score" id="match-over-score">YOU 2 &ndash; 0 CPU</p>
+            <div class="match-over-actions">
+              <button type="button" class="btn-primary" id="rematch-btn">Rematch</button>
+              <button type="button" class="btn-secondary" id="back-to-dojo-btn">
+                Practice Dojo
+              </button>
+            </div>
+          </div>
+        </div>
       </section>
 
       <footer class="toolbar">
