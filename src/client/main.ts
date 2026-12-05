@@ -203,12 +203,16 @@ function mountArena(canvas: HTMLCanvasElement): void {
     "home-wrestler-preview",
   ) as HTMLCanvasElement | null;
   const homeProfileName = document.getElementById("home-profile-name");
-  const homeProfileBadge = document.getElementById("home-profile-badge");
-  const homeProfileSub = document.getElementById("home-profile-sub");
   const homeSignInBtn = document.getElementById("home-signin-btn");
   const homeProfileBtn = document.getElementById("profile-btn");
   const homeSignOutBtn = document.getElementById("home-signout-btn");
   const homeDifficultyBar = document.getElementById("home-difficulty-bar");
+  const openCpuMenuBtn = document.getElementById("open-cpu-menu-btn");
+  const cpuSetupModal = document.getElementById("cpu-setup-modal");
+  const cpuSetupCloseBtn = document.getElementById("cpu-setup-close");
+  const openOnlineMenuBtn = document.getElementById("open-online-menu-btn");
+  const onlineSetupModal = document.getElementById("online-setup-modal");
+  const onlineSetupCloseBtn = document.getElementById("online-setup-close");
   const playCpuBtn = document.getElementById("play-cpu-btn");
   const playDojoBtn = document.getElementById("play-dojo-btn");
 
@@ -271,25 +275,6 @@ function mountArena(canvas: HTMLCanvasElement): void {
     if (homeProfileName) {
       homeProfileName.textContent = activeProfile ? activeProfile.username : "Guest";
     }
-    if (homeProfileBadge) {
-      homeProfileBadge.textContent = signedIn ? "Signed In" : "Guest";
-      homeProfileBadge.classList.toggle("signed-in", signedIn);
-    }
-    if (homeProfileSub) {
-      if (activeProfile) {
-        const s = activeProfile.stats;
-        const wins = s.cpuWins + s.onlineWins;
-        const losses = s.cpuLosses + s.onlineLosses;
-        const ringOuts = s.cpuRingOuts + s.onlineRingOuts;
-        homeProfileSub.textContent =
-          wins + losses > 0
-            ? `Record: ${wins}W–${losses}L · Best Streak: ${s.bestStreak} · Ring-Outs: ${ringOuts}`
-            : "Profile ready! Fight the CPU or practice in the Dojo to start your record.";
-      } else {
-        homeProfileSub.textContent =
-          "Jump right in as Guest, or create a profile to save your look and leaderboard record.";
-      }
-    }
     homeSignInBtn?.classList.toggle("hidden", signedIn);
     homeProfileBtn?.classList.toggle("hidden", !signedIn);
     homeSignOutBtn?.classList.toggle("hidden", !signedIn);
@@ -344,7 +329,40 @@ function mountArena(canvas: HTMLCanvasElement): void {
     profileController?.openModal("register");
   });
 
-  // Wire Online 2P card entry hooks & URL invite prefill (backed by Durable Objects in #38–#40)
+  // Mode setup modals (1P vs. CPU & Online 2P)
+  const openCpuSetup = (): void => {
+    cpuSetupModal?.classList.remove("hidden");
+  };
+  const closeCpuSetup = (): void => {
+    cpuSetupModal?.classList.add("hidden");
+  };
+  const openOnlineSetup = (): void => {
+    onlineSetupModal?.classList.remove("hidden");
+  };
+  const closeOnlineSetup = (): void => {
+    onlineSetupModal?.classList.add("hidden");
+  };
+
+  openCpuMenuBtn?.addEventListener("click", openCpuSetup);
+  cpuSetupCloseBtn?.addEventListener("click", closeCpuSetup);
+  cpuSetupModal?.addEventListener("click", (e) => {
+    if (e.target === cpuSetupModal) closeCpuSetup();
+  });
+
+  openOnlineMenuBtn?.addEventListener("click", openOnlineSetup);
+  onlineSetupCloseBtn?.addEventListener("click", closeOnlineSetup);
+  onlineSetupModal?.addEventListener("click", (e) => {
+    if (e.target === onlineSetupModal) closeOnlineSetup();
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeCpuSetup();
+      closeOnlineSetup();
+    }
+  });
+
+  // Wire Online 2P dialog hooks & URL invite prefill (backed by Durable Objects in #38–#40)
   const showOnlineNotice = (message: string): void => {
     if (!onlineStatusNote) return;
     onlineStatusNote.textContent = message;
@@ -356,14 +374,13 @@ function mountArena(canvas: HTMLCanvasElement): void {
     const cleanCode = initialRoomParam.replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 4);
     if (cleanCode.length > 0) {
       onlineCodeInput.value = cleanCode;
-      showOnlineNotice(
-        `Invite code ${cleanCode} detected — Online 2P rooms go live next in Phase 4!`,
-      );
+      showOnlineNotice(`Invite code ${cleanCode} — Online 2P rooms go live next in Phase 4!`);
+      openOnlineSetup();
     }
   }
 
   onlineQuickBtn?.addEventListener("click", () => {
-    showOnlineNotice("Quick Match Durable Object rooms go live next in Phase 4 (#38–#40)!");
+    showOnlineNotice("Quick Match rooms go live next in Phase 4 (#38–#40)!");
   });
   onlinePrivateBtn?.addEventListener("click", () => {
     showOnlineNotice("Private 4-letter Invite Rings go live next in Phase 4 (#38–#40)!");
@@ -372,10 +389,10 @@ function mountArena(canvas: HTMLCanvasElement): void {
     e.preventDefault();
     const code = (onlineCodeInput?.value ?? "").replace(/[^A-Za-z]/g, "").toUpperCase();
     if (code.length !== 4) {
-      showOnlineNotice("Enter a 4-letter room code to join a friend's ring.");
+      showOnlineNotice("Enter a 4-letter room code.");
       return;
     }
-    showOnlineNotice(`Joining ring ${code} will go live next in Phase 4 (#38–#40)!`);
+    showOnlineNotice(`Ring ${code} will go live next in Phase 4 (#38–#40)!`);
   });
 
   syncPlayerNameUI();
@@ -733,7 +750,10 @@ function mountArena(canvas: HTMLCanvasElement): void {
   }
 
   playDojoBtn?.addEventListener("click", () => enterArena("dojo"));
-  playCpuBtn?.addEventListener("click", () => enterArena("cpu"));
+  playCpuBtn?.addEventListener("click", () => {
+    closeCpuSetup();
+    enterArena("cpu");
+  });
   backToMenuBtn?.addEventListener("click", returnToHome);
   matchOverMenuBtn?.addEventListener("click", returnToHome);
   rematchBtn?.addEventListener("click", () => restartCpuMatch());
@@ -826,7 +846,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
         const previewCtx = homePreviewCanvas.getContext("2d");
         if (previewCtx) {
           homePreviewAngle += frameDt * 0.5;
-          const cssSize = 92;
+          const cssSize = 44;
           const dpr = Math.min(window.devicePixelRatio || 1, 2);
           const targetPx = Math.round(cssSize * dpr);
           if (

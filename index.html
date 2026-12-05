@@ -10,154 +10,173 @@
     <link rel="stylesheet" href="/src/client/style.css" />
   </head>
   <body>
-    <!-- ================= HOME SCREEN / MAIN MENU ================= -->
+    <!-- ================= HOME SCREEN / ARCADE MAIN MENU ================= -->
     <section class="home-screen" id="home-screen" aria-label="Main Menu">
-      <div class="home-container">
-        <header class="home-header">
-          <div class="home-brand">
-            <h1>SUMO SUPERDASH</h1>
-            <p class="home-tagline">Top-Down Physics Sumo Wrestling</p>
-          </div>
+      <!-- Authentic decorative Gunbai (sumo referee war fan) background graphic -->
+      <svg
+        class="home-gunbai-bg"
+        viewBox="0 0 420 560"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+      >
+        <defs>
+          <radialGradient id="gunbaiWood" cx="50%" cy="42%" r="58%">
+            <stop offset="0%" stop-color="#8b5a2b" />
+            <stop offset="65%" stop-color="#5c3518" />
+            <stop offset="100%" stop-color="#361c0b" />
+          </radialGradient>
+          <linearGradient id="gunbaiRim" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#f5c451" />
+            <stop offset="50%" stop-color="#b97822" />
+            <stop offset="100%" stop-color="#7c4a12" />
+          </linearGradient>
+        </defs>
+
+        <!-- Subtle radiating aura rings behind the gunbai -->
+        <circle cx="210" cy="220" r="196" stroke="#fbbf24" stroke-opacity="0.1" stroke-width="2" stroke-dasharray="10 10" />
+        <circle cx="210" cy="220" r="168" stroke="#fbbf24" stroke-opacity="0.08" stroke-width="1.5" />
+
+        <!-- Handle shaft -->
+        <rect x="195" y="340" width="30" height="142" rx="12" fill="#462611" stroke="url(#gunbaiRim)" stroke-width="4" />
+        <rect x="191" y="468" width="38" height="16" rx="6" fill="url(#gunbaiRim)" />
+
+        <!-- Hanging decorative silk cord & tassel -->
+        <path d="M210 484 C210 508, 250 510, 262 536" stroke="#d9463e" stroke-width="6" stroke-linecap="round" />
+        <path d="M210 484 C210 512, 174 514, 162 538" stroke="#d9463e" stroke-width="6" stroke-linecap="round" />
+        <circle cx="210" cy="494" r="9" fill="#d9463e" stroke="#fbbf24" stroke-width="2.5" />
+        <path d="M254 532 L270 532 L276 554 L248 554 Z" fill="#d9463e" />
+        <path d="M154 534 L170 534 L176 556 L148 556 Z" fill="#d9463e" />
+
+        <!-- Classic hourglass/gourd Gunbai paddle silhouette -->
+        <path
+          d="M210 46
+             C292 46, 356 96, 358 172
+             C360 222, 330 250, 326 286
+             C322 322, 344 344, 314 366
+             C284 388, 242 382, 210 382
+             C178 382, 136 388, 106 366
+             C76 344, 98 322, 94 286
+             C90 250, 60 222, 62 172
+             C64 96, 128 46, 210 46 Z"
+          fill="url(#gunbaiWood)"
+          stroke="url(#gunbaiRim)"
+          stroke-width="8"
+        />
+
+        <!-- Inner gold border line -->
+        <path
+          d="M210 64
+             C280 64, 336 108, 338 174
+             C340 218, 312 246, 308 284
+             C305 314, 322 332, 298 350
+             C274 368, 238 364, 210 364
+             C182 364, 146 368, 122 350
+             C98 332, 115 314, 112 284
+             C108 246, 80 218, 82 174
+             C84 108, 140 64, 210 64 Z"
+          stroke="#fbbf24"
+          stroke-opacity="0.38"
+          stroke-width="2.5"
+        />
+
+        <!-- Central spine ridge -->
+        <line x1="210" y1="68" x2="210" y2="362" stroke="#fbbf24" stroke-opacity="0.22" stroke-width="5" stroke-linecap="round" />
+
+        <!-- Traditional red sun emblem (hi-no-maru) & crescent moon motif -->
+        <circle cx="210" cy="182" r="56" fill="#c8372d" fill-opacity="0.65" stroke="#fbbf24" stroke-opacity="0.5" stroke-width="3" />
+        <path
+          d="M210 264 A28 28 0 1 0 236 296 A22 22 0 1 1 210 264 Z"
+          fill="#fbbf24"
+          fill-opacity="0.45"
+        />
+
+        <!-- Collar wrap where fan meets handle -->
+        <rect x="188" y="366" width="44" height="18" rx="6" fill="url(#gunbaiRim)" />
+      </svg>
+
+      <!-- Top-right corner: compact profile corner + sound toggle -->
+      <div class="home-corner-bar">
+        <div class="corner-profile" aria-label="Player Profile">
           <button
             type="button"
-            class="btn-icon"
-            data-sound-toggle
-            aria-pressed="false"
-            aria-label="Mute sound effects"
-            title="Sound effects on (click to mute)"
+            class="corner-avatar-btn"
+            id="customize-btn"
+            title="Customize wrestler"
+            aria-label="Customize wrestler"
           >
-            <svg class="icon-sound-on" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"></polygon>
-              <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
-              <path d="M19 5a9.5 9.5 0 0 1 0 14"></path>
-            </svg>
-            <svg class="icon-sound-off hidden" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"></polygon>
-              <line x1="22" y1="9" x2="16" y2="15"></line>
-              <line x1="16" y1="9" x2="22" y2="15"></line>
-            </svg>
+            <canvas id="home-wrestler-preview" width="48" height="48"></canvas>
+            <span class="corner-edit-dot" aria-hidden="true">&#9998;</span>
           </button>
-        </header>
 
-        <!-- Wrestler Profile & Customization Card -->
-        <section class="home-profile-card" aria-label="Your Wrestler">
-          <canvas
-            id="home-wrestler-preview"
-            width="92"
-            height="92"
-            aria-label="Your customized wrestler preview"
-          ></canvas>
-
-          <div class="home-profile-info">
-            <div class="home-profile-heading">
-              <strong class="home-profile-name" id="home-profile-name">Guest</strong>
-              <span class="home-profile-badge" id="home-profile-badge">Guest</span>
-            </div>
-            <p class="home-profile-sub" id="home-profile-sub">
-              Jump right in as Guest, or create a profile to save your look and leaderboard record.
-            </p>
-            <div class="home-profile-actions">
-              <button type="button" class="btn-secondary btn-compact" id="customize-btn">
-                Customize
+          <div class="corner-profile-meta">
+            <strong class="corner-profile-name" id="home-profile-name">Guest</strong>
+            <div class="corner-profile-links">
+              <button type="button" class="corner-link" id="home-signin-btn">
+                Sign In
               </button>
-              <button type="button" class="btn-secondary btn-compact" id="leaderboard-btn">
-                Leaderboard
-              </button>
-              <button type="button" class="btn-primary btn-compact" id="home-signin-btn">
-                Sign In / Create Profile
-              </button>
-              <button type="button" class="btn-secondary btn-compact hidden" id="profile-btn">
+              <button type="button" class="corner-link hidden" id="profile-btn">
                 Profile
               </button>
-              <button type="button" class="btn-ghost btn-compact hidden" id="home-signout-btn">
+              <button type="button" class="corner-link corner-link-muted hidden" id="home-signout-btn">
                 Sign Out
               </button>
             </div>
           </div>
-        </section>
+        </div>
 
-        <!-- Choose How to Play -->
-        <section class="home-modes" aria-label="Choose how to play">
-          <div class="mode-card mode-card-cpu">
-            <div class="mode-card-top">
-              <h2>1P vs. CPU</h2>
-              <span class="mode-tag">Best of 3</span>
-            </div>
-            <p class="mode-card-desc">
-              Battle a physics-driven CPU rikishi that obeys the same stamina, spin, and belt-throw rules.
-            </p>
-            <div class="mode-card-controls">
-              <div class="difficulty-row">
-                <span class="difficulty-label">Level:</span>
-                <nav
-                  class="difficulty-bar"
-                  id="home-difficulty-bar"
-                  aria-label="Choose CPU difficulty"
-                ></nav>
-              </div>
-              <button type="button" class="btn-primary mode-cta" id="play-cpu-btn">
-                Fight CPU
-              </button>
-            </div>
-          </div>
-
-          <div class="mode-card mode-card-online">
-            <div class="mode-card-top">
-              <h2>Online 2P</h2>
-              <span class="mode-tag mode-tag-online">Phase 4</span>
-            </div>
-            <p class="mode-card-desc">
-              Real-time 1v1 bouts with a live warm-up ring, random Quick Match, or 4-letter Private Ring codes.
-            </p>
-            <div class="online-actions">
-              <button type="button" class="btn-primary btn-compact" id="online-quick-btn">
-                Quick Match
-              </button>
-              <button type="button" class="btn-secondary btn-compact" id="online-private-btn">
-                Invite Friend
-              </button>
-            </div>
-            <form class="online-join-form" id="online-join-form" novalidate>
-              <input
-                type="text"
-                id="online-code-input"
-                maxlength="4"
-                autocomplete="off"
-                spellcheck="false"
-                placeholder="4-letter code"
-                aria-label="Enter 4-letter room code"
-              />
-              <button type="submit" class="btn-secondary btn-compact">Join Ring</button>
-            </form>
-            <p class="online-note hidden" id="online-status-note" role="status"></p>
-          </div>
-
-          <div class="mode-card mode-card-dojo">
-            <div class="mode-card-top">
-              <h2>Practice Dojo</h2>
-              <span class="mode-tag">Solo</span>
-            </div>
-            <p class="mode-card-desc">
-              Train center charges, off-center spins, and grab throws against dummies, barrels, and a teppo post.
-            </p>
-            <div class="mode-card-controls">
-              <button type="button" class="btn-secondary mode-cta" id="play-dojo-btn">
-                Enter Dojo
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <footer class="home-footer">
-          <div class="status-badge" id="status-bar" aria-live="polite">
-            <span class="status-dot" id="status-dot"></span>
-            <span id="status-text">Checking API&hellip;</span>
-          </div>
-          <span class="home-controls-tip">
-            Drag wrestler to dash &middot; Edge drag to spin &middot; Right-click / Space / GRAB to belt-throw
-          </span>
-        </footer>
+        <button
+          type="button"
+          class="btn-icon"
+          data-sound-toggle
+          aria-pressed="false"
+          aria-label="Mute sound effects"
+          title="Sound effects on (click to mute)"
+        >
+          <svg class="icon-sound-on" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"></polygon>
+            <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+            <path d="M19 5a9.5 9.5 0 0 1 0 14"></path>
+          </svg>
+          <svg class="icon-sound-off hidden" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"></polygon>
+            <line x1="22" y1="9" x2="16" y2="15"></line>
+            <line x1="16" y1="9" x2="22" y2="15"></line>
+          </svg>
+        </button>
       </div>
+
+      <!-- Center Hero Title + Single-Column Arcade Menu -->
+      <div class="home-center">
+        <header class="hero-title">
+          <h1>
+            <span class="hero-word-sumo">SUMO</span>
+            <span class="hero-word-dash">SUPERDASH</span>
+          </h1>
+        </header>
+
+        <nav class="menu-stack" aria-label="Game Menu">
+          <button type="button" class="menu-btn menu-btn-primary" id="open-cpu-menu-btn">
+            1P vs. CPU
+          </button>
+          <button type="button" class="menu-btn" id="open-online-menu-btn">
+            Online 2P
+          </button>
+          <button type="button" class="menu-btn" id="play-dojo-btn">
+            Practice Dojo
+          </button>
+          <button type="button" class="menu-btn menu-btn-subtle" id="leaderboard-btn">
+            Leaderboard
+          </button>
+        </nav>
+      </div>
+
+      <footer class="home-bottom-corner">
+        <div class="status-badge" id="status-bar" aria-live="polite">
+          <span class="status-dot" id="status-dot"></span>
+          <span id="status-text">Checking API&hellip;</span>
+        </div>
+      </footer>
     </section>
 
     <!-- ================= IN-GAME ARENA SCREEN ================= -->
@@ -287,7 +306,7 @@
               class="btn-link hidden"
               id="match-over-guest-cta"
             >
-              Create a profile to save wins to the leaderboard
+              Create a profile to save wins
             </button>
             <div class="match-over-actions">
               <button type="button" class="btn-primary" id="rematch-btn">Rematch</button>
@@ -317,7 +336,99 @@
       </footer>
     </main>
 
-    <!-- ================= MODALS ================= -->
+    <!-- ================= MODE SETUP DIALOGS ================= -->
+    <div
+      class="modal-backdrop hidden"
+      id="cpu-setup-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cpu-setup-title"
+    >
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="cpu-setup-title">1P vs. CPU</h2>
+          <button
+            type="button"
+            class="btn-dismiss"
+            id="cpu-setup-close"
+            aria-label="Close CPU match setup"
+          >
+            &times;
+          </button>
+        </div>
+
+        <div class="setup-meta-row">
+          <span class="mode-tag">Best of 3</span>
+          <span class="setup-meta-note">First to 2 ring-outs</span>
+        </div>
+
+        <div class="customize-group">
+          <span class="customize-group-label">CPU Level</span>
+          <nav
+            class="difficulty-bar difficulty-bar-lg"
+            id="home-difficulty-bar"
+            aria-label="Choose CPU difficulty"
+          ></nav>
+        </div>
+
+        <button type="button" class="btn-primary modal-submit" id="play-cpu-btn">
+          Fight!
+        </button>
+      </div>
+    </div>
+
+    <div
+      class="modal-backdrop hidden"
+      id="online-setup-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="online-setup-title"
+    >
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="online-setup-title">Online 2P</h2>
+          <button
+            type="button"
+            class="btn-dismiss"
+            id="online-setup-close"
+            aria-label="Close Online 2P menu"
+          >
+            &times;
+          </button>
+        </div>
+
+        <div class="setup-meta-row">
+          <span class="mode-tag mode-tag-online">Best of 3</span>
+          <span class="setup-meta-note">Live warm-up ring</span>
+        </div>
+
+        <div class="online-modal-stack">
+          <button type="button" class="btn-primary modal-submit" id="online-quick-btn">
+            Quick Match
+          </button>
+          <button type="button" class="btn-secondary modal-submit" id="online-private-btn">
+            Invite Friend (Private Ring)
+          </button>
+        </div>
+
+        <form class="online-join-form" id="online-join-form" novalidate>
+          <input
+            type="text"
+            id="online-code-input"
+            maxlength="4"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="4-letter code"
+            aria-label="Enter 4-letter room code"
+          />
+          <button type="submit" class="btn-secondary btn-compact">Join Ring</button>
+        </form>
+
+        <p class="online-note hidden" id="online-status-note" role="status"></p>
+      </div>
+    </div>
+
+    <!-- ================= PROFILE, CUSTOMIZE & LEADERBOARD MODALS ================= -->
     <div
       class="modal-backdrop hidden"
       id="profile-modal"
@@ -341,10 +452,6 @@
         <p class="modal-feedback hidden" id="profile-feedback" role="status"></p>
 
         <div id="profile-guest-view">
-          <p class="modal-subtitle">
-            No email needed. Pick a wrestler name and simple password to save your look and wins.
-          </p>
-
           <div class="modal-tabs" role="tablist">
             <button
               type="button"
@@ -382,7 +489,7 @@
             </label>
 
             <label class="form-field">
-              <span>Password <small>(4–32 characters, no special requirements)</small></span>
+              <span>Password <small>(4–32 characters)</small></span>
               <input
                 type="password"
                 id="reg-password"
@@ -521,7 +628,6 @@
           ></canvas>
           <div class="customize-meta">
             <strong class="customize-preview-name" id="customize-preview-name">YOU</strong>
-            <span class="customize-preview-sub">Live Rikishi Preview</span>
           </div>
         </div>
 
