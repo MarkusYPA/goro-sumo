@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { sanitizeCustomization } from "../shared/customization";
 import {
   EMPTY_PROFILE_STATS,
   parseCustomizationJson,
@@ -192,9 +193,13 @@ export function createProfileRouter(): Hono<AppEnv> {
       return c.json(errorJson("db_unconfigured", "Database is not configured."), 503);
     }
 
-    let body: { username?: unknown; pin?: unknown };
+    let body: { username?: unknown; pin?: unknown; customization?: unknown };
     try {
-      body = (await c.req.json()) as { username?: unknown; pin?: unknown };
+      body = (await c.req.json()) as {
+        username?: unknown;
+        pin?: unknown;
+        customization?: unknown;
+      };
     } catch {
       return c.json(errorJson("invalid_body", "Request body must be valid JSON."), 400);
     }
@@ -233,13 +238,15 @@ export function createProfileRouter(): Hono<AppEnv> {
       const token = generateSessionToken();
       const tokenHash = await hashSessionToken(token);
       const nowIso = new Date().toISOString();
+      const customization = sanitizeCustomization(body.customization);
+      const customizationJson = JSON.stringify(customization);
 
       await db.batch([
         db
           .prepare(
             `INSERT INTO profiles
               (id, username, username_lower, session_token_hash, pin_hash, customization_json, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, '{}', ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .bind(
             id,
@@ -247,6 +254,7 @@ export function createProfileRouter(): Hono<AppEnv> {
             usernameCheck.usernameLower,
             tokenHash,
             pinHash,
+            customizationJson,
             nowIso,
             nowIso,
           ),
@@ -259,7 +267,7 @@ export function createProfileRouter(): Hono<AppEnv> {
         id,
         username: usernameCheck.username,
         hasPin: Boolean(pinHash),
-        customization: {},
+        customization,
         stats: { ...EMPTY_PROFILE_STATS },
         createdAt: nowIso,
       };
@@ -289,9 +297,13 @@ export function createProfileRouter(): Hono<AppEnv> {
       return c.json(errorJson("db_unconfigured", "Database is not configured."), 503);
     }
 
-    let body: { username?: unknown; pin?: unknown };
+    let body: { username?: unknown; pin?: unknown; customization?: unknown };
     try {
-      body = (await c.req.json()) as { username?: unknown; pin?: unknown };
+      body = (await c.req.json()) as {
+        username?: unknown;
+        pin?: unknown;
+        customization?: unknown;
+      };
     } catch {
       return c.json(errorJson("invalid_body", "Request body must be valid JSON."), 400);
     }
@@ -423,6 +435,60 @@ export function createProfileRouter(): Hono<AppEnv> {
       const message = err instanceof Error ? err.message : "Database error";
       console.error(JSON.stringify({ event: "profile_pin_error", message }));
       return c.json(errorJson("db_error", "Could not update PIN right now."), 500);
+    }
+  });
+
+  router.put("/customization", async (c) => {
+    const db = c.env?.DB;
+    if (!db) {
+      return c.json(errorJson("db_unconfigured", "Database is not configured."), 503);
+    }
+
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json(errorJson("invalid_body", "Request body must be valid JSON."), 400);
+    }
+
+    if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+      return c.json(
+        errorJson("invalid_body", "Customization payload must be a JSON object."),
+        400,
+      );
+    }
+
+    try {
+      const row = await authenticateRequest(db, c.req.header("Authorization"));
+      if (!row) {
+        return c.json(
+          errorJson("unauthorized", "Sign in to save customization to your profile."),
+          401,
+        );
+      }
+
+      const sanitized = sanitizeCustomization(rawBody);
+      const customizationJson = JSON.stringify(sanitized);
+      const nowIso = new Date().toISOString();
+
+      await db
+        .prepare("UPDATE profiles SET customization_json = ?, updated_at = ? WHERE id = ?")
+        .bind(customizationJson, nowIso, row.id)
+        .run();
+
+      const updated: ProfileDbRow = { ...row, customization_json: customizationJson };
+      const payload: ProfileMeResponse = {
+        ok: true,
+        profile: mapRowToProfile(updated),
+      };
+      return c.json(payload, 200);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Database error";
+      console.error(JSON.stringify({ event: "profile_customization_error", message }));
+      return c.json(
+        errorJson("db_error", "Could not save customization right now."),
+        500,
+      );
     }
   });
 

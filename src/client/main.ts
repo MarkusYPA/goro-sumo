@@ -38,8 +38,13 @@ import {
   stepWorld,
   type WorldState,
 } from "../shared/physics";
+import {
+  resolveWrestlerVisuals,
+  type WrestlerCustomization,
+} from "../shared/customization";
 import type { UserProfile } from "../shared/profile";
 import { SoundEngine } from "./audio";
+import { loadLocalCustomization, setupCustomizeUI } from "./customize";
 import {
   createFxState,
   resetFxState,
@@ -195,6 +200,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
   const cpuMawashiDot = document.getElementById("cpu-mawashi-dot");
   const p1Pips = document.getElementById("p1-pips");
   const p2Pips = document.getElementById("p2-pips");
+  const p1MawashiDot = document.getElementById("p1-mawashi-dot");
   const p1FighterName = document.getElementById("p1-fighter-name");
   const roundBadge = document.getElementById("round-badge");
 
@@ -217,6 +223,8 @@ function mountArena(canvas: HTMLCanvasElement): void {
   let activePreset: DojoPresetId = "one-dummy";
   let cpuDifficulty: BotDifficulty = loadSavedDifficulty();
   let activeProfile: UserProfile | null = null;
+  let activeCustomization: WrestlerCustomization = loadLocalCustomization();
+  let playerWrestlerStyle: WrestlerStyle = resolveWrestlerVisuals(activeCustomization);
   let dojoWorld: WorldState = createDojoWorld(activePreset);
   const match: MatchState = createMatchState();
   const cpuBot = createBotState({
@@ -233,11 +241,30 @@ function mountArena(canvas: HTMLCanvasElement): void {
     if (p1FighterName) {
       p1FighterName.textContent = name.toUpperCase();
     }
+    if (p1MawashiDot) {
+      p1MawashiDot.style.background = playerWrestlerStyle.mawashiColor;
+    }
   };
 
-  setupProfileUI({
+  let profileController: ReturnType<typeof setupProfileUI> | null = null;
+
+  const customizeController = setupCustomizeUI({
+    getToken: () => profileController?.getToken() ?? null,
+    getDisplayName: getPlayerDisplayName,
+    onChange: (next) => {
+      activeCustomization = next;
+      playerWrestlerStyle = resolveWrestlerVisuals(next);
+      syncPlayerNameUI();
+    },
+  });
+
+  profileController = setupProfileUI({
+    getGuestCustomization: () => customizeController.getCustomization(),
     onProfileChange: (profile) => {
       activeProfile = profile;
+      if (profile) {
+        customizeController.applyFromProfile(profile.customization);
+      }
       syncPlayerNameUI();
       syncMatchHudUI();
     },
@@ -804,9 +831,12 @@ function mountArena(canvas: HTMLCanvasElement): void {
       bodyStyles:
         mode === "cpu"
           ? {
+              [MATCH_PLAYER_ID]: playerWrestlerStyle,
               [MATCH_OPPONENT_ID]: CPU_STYLES[cpuDifficulty],
             }
-          : undefined,
+          : {
+              [DOJO_PLAYER_ID]: playerWrestlerStyle,
+            },
     });
 
     requestAnimationFrame(frame);
