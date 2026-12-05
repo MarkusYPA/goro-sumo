@@ -9,6 +9,8 @@ import {
   type WorldState,
 } from "../shared/physics";
 
+import type { FxParticle, FxShockwave, FxState, FxTrail } from "./fx";
+
 export interface ArenaTransform {
   /** Canvas CSS width in pixels. */
   cssWidth: number;
@@ -47,6 +49,7 @@ export interface RenderOptions {
   playerId: string;
   aim: AimOverlay | null;
   impacts: readonly ImpactFlash[];
+  fx?: FxState;
   grabbableTargetId?: string | null;
   bodyLabels?: Readonly<Record<string, string>>;
   bodyStyles?: Readonly<Record<string, WrestlerStyle>>;
@@ -823,6 +826,109 @@ function drawGrabJoint(
   ctx.restore();
 }
 
+function drawDustParticles(
+  ctx: CanvasRenderingContext2D,
+  particles: readonly FxParticle[],
+): void {
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    if (p.kind !== "dust") continue;
+    const t = Math.min(p.age / p.maxAge, 1);
+    const alpha = (1 - t) * (1 - t) * 0.58;
+    if (alpha <= 0.01) continue;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+    ctx.fillStyle = p.color;
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawSparkParticles(
+  ctx: CanvasRenderingContext2D,
+  particles: readonly FxParticle[],
+): void {
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    if (p.kind !== "spark") continue;
+    const t = Math.min(p.age / p.maxAge, 1);
+    const alpha = (1 - t) * 0.95;
+    if (alpha <= 0.01) continue;
+
+    const speed = Math.hypot(p.vx, p.vy);
+    const streakLen = Math.min(14, 3 + speed * 0.04);
+    const dirX = speed > 1 ? p.vx / speed : 1;
+    const dirY = speed > 1 ? p.vy / speed : 0;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.moveTo(p.x - dirX * streakLen, p.y - dirY * streakLen);
+    ctx.lineTo(p.x + dirX * 2, p.y + dirY * 2);
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = Math.max(1.2, p.radius * (1 - t * 0.45));
+    ctx.lineCap = "round";
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawShockwaves(
+  ctx: CanvasRenderingContext2D,
+  waves: readonly FxShockwave[],
+): void {
+  for (let i = 0; i < waves.length; i++) {
+    const w = waves[i];
+    const t = Math.min(w.age / w.maxAge, 1);
+    const eased = 1 - (1 - t) * (1 - t);
+    const alpha = (1 - t) * 0.8;
+    if (alpha <= 0.01) continue;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(w.x, w.y, 7 + eased * w.maxRadius, 0, Math.PI * 2);
+    ctx.strokeStyle = w.color;
+    ctx.lineWidth = Math.max(1, (1 - t) * w.lineWidth);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawMotionTrails(
+  ctx: CanvasRenderingContext2D,
+  trails: readonly FxTrail[],
+): void {
+  for (let i = 0; i < trails.length; i++) {
+    const tr = trails[i];
+    const t = Math.min(tr.age / tr.maxAge, 1);
+    const alpha = (1 - t) * (1 - t) * 0.55;
+    if (alpha <= 0.01) continue;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    if (tr.kind === "dash") {
+      ctx.beginPath();
+      ctx.arc(tr.x, tr.y, tr.radius * (1 - t * 0.16), 0, Math.PI * 2);
+      ctx.strokeStyle = tr.color;
+      ctx.lineWidth = Math.max(1.2, (1 - t) * 4.5);
+      ctx.stroke();
+    } else {
+      const startA = tr.angle - tr.sweep * tr.spinSign;
+      ctx.beginPath();
+      ctx.arc(tr.x, tr.y, tr.radius, startA, tr.angle, tr.spinSign < 0);
+      ctx.strokeStyle = tr.color;
+      ctx.lineWidth = Math.max(1.4, (1 - t) * 4.2);
+      ctx.lineCap = "round";
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
 export function renderWorld(
   ctx: CanvasRenderingContext2D,
   world: WorldState,
@@ -833,11 +939,26 @@ export function renderWorld(
   ctx.setTransform(transform.dpr, 0, 0, transform.dpr, 0, 0);
   ctx.clearRect(0, 0, transform.cssWidth, transform.cssHeight);
 
-  // Move origin to ring center and scale logical units -> CSS pixels
-  ctx.translate(transform.centerX, transform.centerY);
+  // Move origin to ring center (plus subtle reduced-motion-safe screen shake) and scale
+  const shakeX = options.fx ? options.fx.shakeX : 0;
+  const shakeY = options.fx ? options.fx.shakeY : 0;
+  ctx.translate(
+    transform.centerX + shakeX * transform.scale,
+    transform.centerY + shakeY * transform.scale,
+  );
   ctx.scale(transform.scale, transform.scale);
 
   drawDohyo(ctx, world.config.ringRadius);
+
+  // Ground clay dust puffs and dash/spin motion trails underneath wrestlers
+  if (options.fx) {
+    if (options.fx.particles.length > 0) {
+      drawDustParticles(ctx, options.fx.particles);
+    }
+    if (options.fx.trails.length > 0) {
+      drawMotionTrails(ctx, options.fx.trails);
+    }
+  }
 
   // Draw stamina ring underneath player body
   const player = world.bodies.find((b) => b.id === options.playerId);
@@ -901,7 +1022,15 @@ export function renderWorld(
     ctx.fillText(label, body.x, body.y + body.radius + 20);
   }
 
-  // Collision impact rings
+  // Collision shockwaves, impact flashes, and bright sparks
+  if (options.fx) {
+    if (options.fx.shockwaves.length > 0) {
+      drawShockwaves(ctx, options.fx.shockwaves);
+    }
+    if (options.fx.particles.length > 0) {
+      drawSparkParticles(ctx, options.fx.particles);
+    }
+  }
   if (options.impacts.length > 0) {
     drawImpacts(ctx, options.impacts);
   }

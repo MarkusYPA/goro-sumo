@@ -38,13 +38,22 @@ import {
   stepWorld,
   type WorldState,
 } from "../shared/physics";
+import { SoundEngine } from "./audio";
+import {
+  createFxState,
+  resetFxState,
+  sampleBodyMotionFx,
+  spawnCollisionFx,
+  spawnDashFx,
+  spawnGrabBreakFx,
+  spawnRingOutFx,
+  stepFx,
+} from "./fx";
 import { DirectPullController } from "./input";
 import {
-  createImpactFlash,
   renderWorld,
   syncCanvasSize,
   type ArenaTransform,
-  type ImpactFlash,
   type WrestlerStyle,
 } from "./renderer";
 
@@ -212,8 +221,52 @@ function mountArena(canvas: HTMLCanvasElement): void {
     opponentId: MATCH_PLAYER_ID,
   });
 
+  const sound = new SoundEngine();
+  const soundToggle = document.getElementById("sound-toggle");
+  const iconSoundOn = soundToggle?.querySelector(".icon-sound-on");
+  const iconSoundOff = soundToggle?.querySelector(".icon-sound-off");
+
+  const syncSoundToggleUI = (): void => {
+    if (!soundToggle) return;
+    const muted = sound.isMuted();
+    soundToggle.classList.toggle("muted", muted);
+    soundToggle.setAttribute("aria-pressed", String(muted));
+    soundToggle.setAttribute(
+      "aria-label",
+      muted ? "Unmute sound effects" : "Mute sound effects",
+    );
+    soundToggle.title = muted
+      ? "Sound effects muted (click to unmute)"
+      : "Sound effects on (click to mute)";
+    iconSoundOn?.classList.toggle("hidden", muted);
+    iconSoundOff?.classList.toggle("hidden", !muted);
+  };
+
+  syncSoundToggleUI();
+  soundToggle?.addEventListener("click", () => {
+    sound.toggleMuted();
+    syncSoundToggleUI();
+  });
+
+  // Unlock Web Audio cleanly on first user gesture.
+  const unlockAudioOnce = (): void => {
+    sound.unlock();
+  };
+  window.addEventListener("pointerdown", unlockAudioOnce, { passive: true });
+  window.addEventListener("keydown", unlockAudioOnce, { passive: true });
+
+  const reducedMotionQuery =
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
+  const fx = createFxState({
+    reducedMotion: Boolean(reducedMotionQuery?.matches),
+  });
+  reducedMotionQuery?.addEventListener?.("change", (event) => {
+    fx.reducedMotion = event.matches;
+  });
+
   let transform: ArenaTransform = syncCanvasSize(canvas);
-  let impacts: ImpactFlash[] = [];
   let sessionRingOuts = 0;
   let pendingResetTimer: number | null = null;
   let bannerHideTimer: number | null = null;
@@ -259,6 +312,12 @@ function mountArena(canvas: HTMLCanvasElement): void {
     countdownEl.textContent = cue;
     countdownEl.classList.toggle("go", cue === "HAKKEYOI!");
     countdownEl.classList.add("visible");
+
+    if (cue === "HAKKEYOI!") {
+      sound.playHakkeyoi();
+    } else if (cue === "3" || cue === "2" || cue === "1") {
+      sound.playCountdownTick();
+    }
   };
 
   const syncMatchHudUI = (): void => {
@@ -300,7 +359,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
     activePreset = presetId;
     controller.cancel();
     dojoWorld = createDojoWorld(activePreset);
-    impacts = [];
+    resetFxState(fx);
     pendingResetTimer = null;
     accumulator = 0;
     setBanner(null);
@@ -311,7 +370,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
     controller.cancel();
     resetMatch(match);
     resetBotState(cpuBot, cpuDifficulty);
-    impacts = [];
+    resetFxState(fx);
     accumulator = 0;
     setBanner(null);
     syncDifficultyUI();
@@ -361,7 +420,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
     if (mode === nextMode) return;
     mode = nextMode;
     controller.cancel();
-    impacts = [];
+    resetFxState(fx);
     pendingResetTimer = null;
     accumulator = 0;
     setBanner(null);
@@ -422,10 +481,15 @@ function mountArena(canvas: HTMLCanvasElement): void {
     getControlledBodyId: getActivePlayerId,
     isInputEnabled,
     onPull: (input) => {
-      if (mode === "dojo") {
-        applyPull(dojoWorld, input);
-      } else {
-        applyMatchPull(match, input);
+      const world = getActiveWorld();
+      const body = findBody(world, input.bodyId);
+      const result =
+        mode === "dojo"
+          ? applyPull(dojoWorld, input)
+          : applyMatchPull(match, input);
+      if (result?.applied && body) {
+        spawnDashFx(fx, body, result);
+        sound.playDash(result.strength, result.leverFraction >= 0.14);
       }
     },
     onGrabStart: () => {
@@ -433,7 +497,9 @@ function mountArena(canvas: HTMLCanvasElement): void {
         mode === "dojo"
           ? startGrab(dojoWorld, DOJO_PLAYER_ID)
           : startMatchGrab(match, MATCH_PLAYER_ID);
-      if (!result.started && result.reason === "no_target_in_reach") {
+      if (result.started) {
+        sound.playGrabStart();
+      } else if (result.reason === "no_target_in_reach") {
         grabFeedbackTimer = 0.28;
       }
     },
@@ -557,11 +623,29 @@ function mountArena(canvas: HTMLCanvasElement): void {
         const step = stepWorld(dojoWorld, fixedDt);
 
         for (let i = 0; i < step.collisions.length; i++) {
-          impacts.push(createImpactFlash(step.collisions[i]));
+          const col = step.collisions[i];
+          spawnCollisionFx(fx, col);
+          sound.playCollision(col.impactSpeed);
         }
 
+        for (let i = 0; i < step.grabBreaks.length; i++) {
+          const brk = step.grabBreaks[i];
+          spawnGrabBreakFx(fx, dojoWorld, brk);
+          if (brk.reason === "force_break" || brk.reason === "timeout") {
+            sound.playGrabBreak();
+          }
+        }
+
+        sampleBodyMotionFx(fx, dojoWorld, fixedDt);
+
         if (step.ringOuts.length > 0) {
+          for (let i = 0; i < step.ringOuts.length; i++) {
+            const outBody = findBody(dojoWorld, step.ringOuts[i].bodyId);
+            if (outBody) spawnRingOutFx(fx, outBody);
+          }
+
           const targetOuts = step.ringOuts.filter((r) => r.bodyId !== DOJO_PLAYER_ID);
+          sound.playRingOut(targetOuts.length > 0);
           if (targetOuts.length > 0) {
             sessionRingOuts += targetOuts.length;
             updateKoCounter();
@@ -586,13 +670,47 @@ function mountArena(canvas: HTMLCanvasElement): void {
           }
         }
       } else {
-        stepMatchBot(match, cpuBot, fixedDt);
+        const botRes = stepMatchBot(match, cpuBot, fixedDt);
+        if (botRes.pullResult?.applied) {
+          const cpuBody = findBody(match.world, MATCH_OPPONENT_ID);
+          if (cpuBody) {
+            spawnDashFx(fx, cpuBody, botRes.pullResult);
+            sound.playDash(
+              botRes.pullResult.strength,
+              botRes.pullResult.leverFraction >= 0.14,
+            );
+          }
+        } else if (botRes.action === "grab_start") {
+          sound.playGrabStart();
+        }
+
         const matchStep = stepMatch(match, fixedDt);
 
         if (matchStep.step) {
           for (let i = 0; i < matchStep.step.collisions.length; i++) {
-            impacts.push(createImpactFlash(matchStep.step.collisions[i]));
+            const col = matchStep.step.collisions[i];
+            spawnCollisionFx(fx, col);
+            sound.playCollision(col.impactSpeed);
           }
+
+          for (let i = 0; i < matchStep.step.grabBreaks.length; i++) {
+            const brk = matchStep.step.grabBreaks[i];
+            spawnGrabBreakFx(fx, match.world, brk);
+            if (brk.reason === "force_break" || brk.reason === "timeout") {
+              sound.playGrabBreak();
+            }
+          }
+
+          for (let i = 0; i < matchStep.step.ringOuts.length; i++) {
+            const outBody = findBody(match.world, matchStep.step.ringOuts[i].bodyId);
+            if (outBody) spawnRingOutFx(fx, outBody);
+          }
+
+          sampleBodyMotionFx(fx, match.world, fixedDt);
+        }
+
+        if (matchStep.roundFinished) {
+          sound.playRingOut(matchStep.roundFinished.outcome === "p1_win");
         }
 
         if (matchStep.phaseChanged) {
@@ -601,6 +719,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
           }
           if (match.phase === "countdown") {
             resetBotState(cpuBot, cpuDifficulty);
+            resetFxState(fx);
           }
           if (match.phase === "round_over" && matchStep.roundFinished) {
             setBanner(formatRoundBanner(matchStep.roundFinished));
@@ -612,12 +731,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
       }
     }
 
-    if (impacts.length > 0) {
-      impacts = impacts.filter((imp) => {
-        imp.age += frameDt;
-        return imp.age < imp.maxAge;
-      });
-    }
+    stepFx(fx, frameDt);
 
     if (grabFeedbackTimer > 0) {
       grabFeedbackTimer = Math.max(0, grabFeedbackTimer - frameDt);
@@ -650,7 +764,8 @@ function mountArena(canvas: HTMLCanvasElement): void {
     renderWorld(ctx, activeWorld, transform, {
       playerId: activePlayerId,
       aim: controller.getAimOverlay(),
-      impacts,
+      impacts: [],
+      fx,
       grabbableTargetId,
       bodyLabels:
         mode === "cpu"
