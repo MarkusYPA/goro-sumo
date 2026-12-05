@@ -14,7 +14,8 @@
       <header class="header">
         <h1>SUMO SUPERDASH</h1>
         <p class="subtitle">
-          Drag from <strong>center</strong> to charge &middot; drag from <strong>edge</strong> to spin
+          Drag <strong>center</strong> to charge &middot; <strong>edge</strong> to spin &middot;
+          <strong>Right-click / GRAB</strong> to throw
         </p>
       </header>
 
@@ -29,9 +30,21 @@
       </section>
 
       <footer class="toolbar">
+        <button
+          type="button"
+          class="btn-grab"
+          id="grab-btn"
+          data-state="idle"
+          title="Hold to grab belt when in reach (Right-click or Space on desktop)"
+        >
+          <span class="grab-meter" id="grab-meter" aria-hidden="true"></span>
+          <span class="grab-label" id="grab-label">GRAB</span>
+        </button>
+
         <button type="button" class="btn-reset" id="reset-btn" title="Reset ring (R)">
           Reset Ring
         </button>
+
         <div class="status-badge" id="status-bar" aria-live="polite">
           <span class="status-dot" id="status-dot"></span>
           <span id="status-text">Checking API&hellip;</span>

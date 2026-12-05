@@ -7,6 +7,11 @@ import {
   applyPull,
   createBody,
   createWorld,
+  findBody,
+  findGrabbableTarget,
+  getActiveGrab,
+  releaseGrab,
+  startGrab,
   stepWorld,
   type WorldState,
 } from "../shared/physics";
@@ -81,11 +86,16 @@ function mountArena(canvas: HTMLCanvasElement): void {
 
   const banner = document.getElementById("ringout-banner");
   const resetBtn = document.getElementById("reset-btn");
+  const grabBtn = document.getElementById("grab-btn") as HTMLButtonElement | null;
+  const grabLabel = document.getElementById("grab-label");
+  const grabMeter = document.getElementById("grab-meter");
 
   let world = createInitialWorld();
   let transform: ArenaTransform = syncCanvasSize(canvas);
   let impacts: ImpactFlash[] = [];
   let pendingResetTimer: number | null = null;
+  let grabFeedbackTimer = 0;
+  let lastGrabVisualKey = "";
   let accumulator = 0;
   let lastFrameTime = performance.now();
 
@@ -105,22 +115,36 @@ function mountArena(canvas: HTMLCanvasElement): void {
     world = createInitialWorld();
     impacts = [];
     pendingResetTimer = null;
+    grabFeedbackTimer = 0;
     accumulator = 0;
     setBanner(null);
   };
 
   const controller = new DirectPullController({
     canvas,
+    grabButton: grabBtn,
     getWorld: () => world,
     getTransform: () => transform,
     getControlledBodyId: () => PLAYER_ID,
     onPull: (input) => {
       applyPull(world, input);
     },
+    onGrabStart: () => {
+      const result = startGrab(world, PLAYER_ID);
+      if (!result.started && result.reason === "no_target_in_reach") {
+        grabFeedbackTimer = 0.28;
+      }
+    },
+    onGrabRelease: () => {
+      releaseGrab(world, PLAYER_ID);
+    },
   });
 
-  // Prevent context menu on canvas (reserves right-click for Grab in #11).
+  // Prevent browser context menu on canvas so desktop right-click grabs cleanly.
   canvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+  });
+  grabBtn?.addEventListener("contextmenu", (e) => {
     e.preventDefault();
   });
 
@@ -139,6 +163,51 @@ function mountArena(canvas: HTMLCanvasElement): void {
       resetRing();
     }
   });
+
+  const syncGrabButtonUI = (grabbableTargetId: string | null): void => {
+    if (!grabBtn || !grabLabel || !grabMeter) return;
+
+    const player = findBody(world, PLAYER_ID);
+    const activeGrab = getActiveGrab(world, PLAYER_ID);
+
+    let state: "holding" | "warning" | "ready" | "cooldown" | "miss" | "idle" = "idle";
+    let label = "GRAB";
+    let meterScale = 0;
+
+    if (activeGrab) {
+      const remaining = Math.max(
+        0,
+        1 - activeGrab.elapsed / Math.max(activeGrab.maxDuration, 0.01),
+      );
+      const stress = activeGrab.tension / Math.max(world.config.grabBreakForce, 1);
+      state = remaining < 0.28 || stress > 0.72 ? "warning" : "holding";
+      label = "HOLDING";
+      meterScale = remaining;
+    } else if (player && player.grabCooldown > 0) {
+      state = "cooldown";
+      label = "GRAB";
+      meterScale = Math.min(
+        player.grabCooldown / Math.max(world.config.grabCooldownSeconds, 0.01),
+        1,
+      );
+    } else if (grabbableTargetId) {
+      state = "ready";
+      label = "GRAB!";
+      meterScale = 1;
+    } else if (grabFeedbackTimer > 0) {
+      state = "miss";
+      label = "TOO FAR";
+      meterScale = 0;
+    }
+
+    const visualKey = `${state}:${label}`;
+    if (visualKey !== lastGrabVisualKey) {
+      grabBtn.dataset.state = state;
+      grabLabel.textContent = label;
+      lastGrabVisualKey = visualKey;
+    }
+    grabMeter.style.transform = `scaleX(${meterScale.toFixed(3)})`;
+  };
 
   const fixedDt = DEFAULT_PHYSICS_CONFIG.fixedDt;
 
@@ -163,12 +232,15 @@ function mountArena(canvas: HTMLCanvasElement): void {
       }
     }
 
-    // Age collision impact rings
     if (impacts.length > 0) {
       impacts = impacts.filter((imp) => {
         imp.age += frameDt;
         return imp.age < imp.maxAge;
       });
+    }
+
+    if (grabFeedbackTimer > 0) {
+      grabFeedbackTimer = Math.max(0, grabFeedbackTimer - frameDt);
     }
 
     if (pendingResetTimer !== null) {
@@ -178,10 +250,15 @@ function mountArena(canvas: HTMLCanvasElement): void {
       }
     }
 
+    const grabbableTarget = findGrabbableTarget(world, PLAYER_ID);
+    const grabbableTargetId = grabbableTarget?.id ?? null;
+    syncGrabButtonUI(grabbableTargetId);
+
     renderWorld(ctx, world, transform, {
       playerId: PLAYER_ID,
       aim: controller.getAimOverlay(),
       impacts,
+      grabbableTargetId,
     });
 
     requestAnimationFrame(frame);
