@@ -52,7 +52,8 @@ jobs:
           set -o pipefail
           output="$(npx wrangler preview --name "pr-${{ github.event.pull_request.number }}" --message "PR #${{ github.event.pull_request.number }} (${{ github.sha }})" --json)"
           printf '%s\n' "$output"
-          preview_url="$(printf '%s' "$output" | jq -er '.preview.urls[0] // .deployment.url // .url')"
+          json_payload="$(printf '%s\n' "$output" | sed -n '/^{/,$p')"
+          preview_url="$(printf '%s' "$json_payload" | jq -er '.preview.urls[0] // .deployment.urls[0]')"
           echo "preview_url=$preview_url" >> "$GITHUB_OUTPUT"
 
       - name: Post or update PR preview comment
