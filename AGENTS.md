@@ -34,3 +34,4 @@ Concise guide for AI agents and human contributors working on **Sumo Superdash**
 - `npm run typecheck` — TypeScript check (`tsc --noEmit`)
 - `npm run build` — Production Vite + Worker build
 - `npm run cf-typegen` — Regenerate `worker-configuration.d.ts` after changing `wrangler.jsonc`
+- `npm run db:migrate:local` — Apply D1 SQL migrations to local SQLite dev DB

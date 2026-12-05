@@ -132,12 +132,22 @@ async function checkWorkerHealth(): Promise<void> {
 
   try {
     const res = await fetch("/api/health");
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
     const data = (await res.json()) as HealthResponse;
+    if (!res.ok || !data.ok) {
+      dot.className = "status-dot err";
+      text.textContent = `${data.app} (${data.env}) — API ok · D1 ${data.db.status}`;
+      return;
+    }
+
+    const dbLabel =
+      data.db.status === "ok"
+        ? data.db.schemaVersion
+          ? `D1 ok (v${data.db.schemaVersion})`
+          : "D1 ok (unmigrated)"
+        : `D1 ${data.db.status}`;
+
     dot.className = "status-dot ok";
-    text.textContent = `${data.app} v${data.version} — Worker API online`;
+    text.textContent = `${data.app} v${data.version} [${data.env}] — API ok · ${dbLabel}`;
   } catch (err) {
     dot.className = "status-dot err";
     const msg = err instanceof Error ? err.message : "unreachable";

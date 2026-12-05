@@ -7,9 +7,16 @@ export const RING_RADIUS = 230;
 export const WRESTLER_RADIUS = 36;
 export const START_OFFSET = 92;
 
+export type DbHealthStatus = "ok" | "unconfigured" | "error";
+
 export interface HealthResponse {
   ok: boolean;
   app: string;
   version: string;
+  env: string;
+  db: {
+    status: DbHealthStatus;
+    schemaVersion: string | null;
+  };
   timestamp: string;
 }
