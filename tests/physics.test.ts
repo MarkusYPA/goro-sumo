@@ -199,6 +199,58 @@ describe("Sumo Superdash 2D Physics Engine", () => {
       expect(recovered.applied).toBe(true);
     });
 
+    it("pauses stamina regen during dash cooldown and drains below cost on back-to-back dashes", () => {
+      const world = createWorld([createBody({ id: "p1" })]);
+      const p1 = findBody(world, "p1")!;
+      const dt = world.config.fixedDt;
+
+      // Dash 1: stamina drops to 1 - 0.40 = 0.60
+      expect(
+        applyPull(world, {
+          bodyId: "p1",
+          anchorOffset: { x: 0, y: 0 },
+          pullVector: { x: 100, y: 0 },
+        }).applied,
+      ).toBe(true);
+      const afterFirst = p1.stamina;
+      expect(afterFirst).toBeCloseTo(1 - world.config.dashStaminaCost, 5);
+
+      // Step through half of dashCooldown -> stamina must stay paused (not refilling during load time)
+      const halfCooldownTicks = Math.floor((world.config.dashCooldownSeconds * 0.5) / dt);
+      for (let i = 0; i < halfCooldownTicks; i++) {
+        stepWorld(world, dt);
+      }
+      expect(p1.dashCooldown).toBeGreaterThan(0);
+      expect(p1.stamina).toBeCloseTo(afterFirst, 5);
+
+      // Finish dashCooldown cleanly and immediately fire Dash 2
+      while (p1.dashCooldown > 0) {
+        stepWorld(world, dt);
+      }
+      expect(
+        applyPull(world, {
+          bodyId: "p1",
+          anchorOffset: { x: 0, y: 0 },
+          pullVector: { x: -100, y: 0 },
+        }).applied,
+      ).toBe(true);
+
+      // Two consecutive dashes drain stamina clearly below dashStaminaCost (into red exhausted zone)
+      expect(p1.stamina).toBeLessThan(world.config.dashStaminaCost);
+
+      // Even right after Dash 2's cooldown ends, a 3rd dash is gated by insufficient_stamina
+      while (p1.dashCooldown > 0) {
+        stepWorld(world, dt);
+      }
+      const thirdBlocked = applyPull(world, {
+        bodyId: "p1",
+        anchorOffset: { x: 0, y: 0 },
+        pullVector: { x: 100, y: 0 },
+      });
+      expect(thirdBlocked.applied).toBe(false);
+      expect(thirdBlocked.reason).toBe("insufficient_stamina");
+    });
+
     it("smoothly damps linear and angular velocity to an exact stop", () => {
       const world = createWorld([
         createBody({

@@ -86,9 +86,9 @@ export interface BotTuning {
 
 export const BOT_TUNING: Readonly<Record<BotDifficulty, Readonly<BotTuning>>> = Object.freeze({
   easy: Object.freeze({
-    decisionIntervalMin: 0.62,
-    decisionIntervalMax: 0.96,
-    urgentInterval: 0.42,
+    decisionIntervalMin: 0.95,
+    decisionIntervalMax: 1.45,
+    urgentInterval: 0.48,
     aimJitterRad: 0.28,
     minPower: 0.52,
     maxPower: 0.8,
@@ -99,12 +99,12 @@ export const BOT_TUNING: Readonly<Record<BotDifficulty, Readonly<BotTuning>>> = 
     spinChargeChance: 0.08,
     grabChance: 0.12,
     throwReleaseOutwardSpeed: 95,
-    attackStaminaThreshold: 0.55,
+    attackStaminaThreshold: 0.62,
   }),
   medium: Object.freeze({
-    decisionIntervalMin: 0.36,
-    decisionIntervalMax: 0.56,
-    urgentInterval: 0.16,
+    decisionIntervalMin: 0.65,
+    decisionIntervalMax: 0.95,
+    urgentInterval: 0.18,
     aimJitterRad: 0.11,
     minPower: 0.68,
     maxPower: 0.88,
@@ -115,11 +115,11 @@ export const BOT_TUNING: Readonly<Record<BotDifficulty, Readonly<BotTuning>>> = 
     spinChargeChance: 0.22,
     grabChance: 0.45,
     throwReleaseOutwardSpeed: 135,
-    attackStaminaThreshold: 0.52,
+    attackStaminaThreshold: 0.55,
   }),
   hard: Object.freeze({
-    decisionIntervalMin: 0.18,
-    decisionIntervalMax: 0.3,
+    decisionIntervalMin: 0.35,
+    decisionIntervalMax: 0.55,
     urgentInterval: 0.06,
     aimJitterRad: 0.03,
     minPower: 0.76,
@@ -131,7 +131,7 @@ export const BOT_TUNING: Readonly<Record<BotDifficulty, Readonly<BotTuning>>> = 
     spinChargeChance: 0.28,
     grabChance: 0.75,
     throwReleaseOutwardSpeed: 150,
-    attackStaminaThreshold: 0.68,
+    attackStaminaThreshold: 0.74,
   }),
 });
 
