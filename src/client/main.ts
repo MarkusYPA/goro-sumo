@@ -56,6 +56,7 @@ import {
   stepFx,
 } from "./fx";
 import { DirectPullController } from "./input";
+import { setupLeaderboardUI, submitMatchResult } from "./leaderboard";
 import { isTypingInFormField, setupProfileUI } from "./profile";
 import {
   renderWorld,
@@ -211,6 +212,8 @@ function mountArena(canvas: HTMLCanvasElement): void {
   const matchOverOverlay = document.getElementById("match-over-overlay");
   const matchOverTitle = document.getElementById("match-over-title");
   const matchOverScore = document.getElementById("match-over-score");
+  const matchOverNote = document.getElementById("match-over-note");
+  const matchOverGuestCta = document.getElementById("match-over-guest-cta");
   const rematchBtn = document.getElementById("rematch-btn");
   const backToDojoBtn = document.getElementById("back-to-dojo-btn");
 
@@ -271,6 +274,15 @@ function mountArena(canvas: HTMLCanvasElement): void {
       syncMatchHudUI();
     },
   });
+
+  setupLeaderboardUI({
+    getCurrentProfileId: () => activeProfile?.id ?? null,
+  });
+
+  matchOverGuestCta?.addEventListener("click", () => {
+    profileController?.openModal("register");
+  });
+
   syncPlayerNameUI();
 
   const sound = new SoundEngine();
@@ -322,6 +334,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
   let sessionRingOuts = 0;
   let pendingResetTimer: number | null = null;
   let bannerHideTimer: number | null = null;
+  let matchResultRecorded = false;
   let grabFeedbackTimer = 0;
   let lastGrabVisualKey = "";
   let lastCountdownCue = "";
@@ -397,6 +410,12 @@ function mountArena(canvas: HTMLCanvasElement): void {
         matchOverTitle.textContent = playerWon ? "VICTORY!" : "DEFEAT";
         matchOverTitle.classList.toggle("defeat", !playerWon);
         matchOverScore.textContent = `${getPlayerDisplayName().toUpperCase()} ${match.scores.p1} – ${match.scores.p2} CPU`;
+        if (matchOverGuestCta) {
+          matchOverGuestCta.classList.toggle("hidden", activeProfile !== null);
+        }
+        if (matchOverNote && activeProfile === null) {
+          matchOverNote.classList.add("hidden");
+        }
       }
     }
   };
@@ -423,6 +442,8 @@ function mountArena(canvas: HTMLCanvasElement): void {
     resetMatch(match);
     resetBotState(cpuBot, cpuDifficulty);
     resetFxState(fx);
+    matchResultRecorded = false;
+    matchOverNote?.classList.add("hidden");
     accumulator = 0;
     setBanner(null);
     syncDifficultyUI();
@@ -764,6 +785,32 @@ function mountArena(canvas: HTMLCanvasElement): void {
 
         if (matchStep.roundFinished) {
           sound.playRingOut(matchStep.roundFinished.outcome === "p1_win");
+        }
+
+        if (matchStep.matchFinished && !matchResultRecorded) {
+          matchResultRecorded = true;
+          const token = profileController?.getToken();
+          if (token) {
+            const won = match.matchWinnerId === MATCH_PLAYER_ID;
+            const ringOuts = match.scores.p1;
+            void submitMatchResult(token, {
+              mode: "cpu",
+              won,
+              ringOuts,
+              difficulty: cpuDifficulty,
+            }).then((updatedStats) => {
+              if (updatedStats) {
+                profileController?.updateStats(updatedStats);
+                if (matchOverNote && match.phase === "match_over") {
+                  matchOverNote.textContent =
+                    updatedStats.currentStreak > 1
+                      ? `Record saved! ${updatedStats.currentStreak}-win streak!`
+                      : "Match result saved to your record!";
+                  matchOverNote.classList.remove("hidden");
+                }
+              }
+            });
+          }
         }
 
         if (matchStep.phaseChanged) {

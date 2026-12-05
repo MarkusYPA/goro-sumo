@@ -53,6 +53,23 @@
             <button
               type="button"
               class="btn-icon"
+              id="leaderboard-btn"
+              aria-label="Open leaderboard"
+              title="Top Wrestlers leaderboard"
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
+                <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
+                <path d="M4 22h16"></path>
+                <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path>
+                <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
+                <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="btn-icon"
               id="customize-btn"
               aria-label="Customize wrestler"
               title="Customize wrestler look"
@@ -176,6 +193,14 @@
             <p class="match-over-kicker">BEST OF 3 COMPLETE</p>
             <h2 class="match-over-title" id="match-over-title">VICTORY!</h2>
             <p class="match-over-score" id="match-over-score">YOU 2 &ndash; 0 CPU</p>
+            <p class="match-over-note hidden" id="match-over-note"></p>
+            <button
+              type="button"
+              class="btn-link hidden"
+              id="match-over-guest-cta"
+            >
+              Claim a username to save wins to the leaderboard
+            </button>
             <div class="match-over-actions">
               <button type="button" class="btn-primary" id="rematch-btn">Rematch</button>
               <button type="button" class="btn-secondary" id="back-to-dojo-btn">
@@ -328,6 +353,27 @@
             <span class="profile-signedin-label">Signed in as</span>
             <strong class="profile-signedin-name" id="profile-signedin-name"></strong>
             <span class="pin-status-badge" id="profile-pin-status">No PIN set yet</span>
+            <div class="profile-stats-grid">
+              <div class="stat-box">
+                <strong id="profile-stat-wins">0</strong>
+                <span>Wins</span>
+              </div>
+              <div class="stat-box">
+                <strong id="profile-stat-losses">0</strong>
+                <span>Losses</span>
+              </div>
+              <div class="stat-box">
+                <strong id="profile-stat-streak">0</strong>
+                <span>Best Streak</span>
+              </div>
+              <div class="stat-box">
+                <strong id="profile-stat-ringouts">0</strong>
+                <span>Ring-Outs</span>
+              </div>
+            </div>
+            <span class="profile-stat-split" id="profile-stat-split">
+              vs. CPU: 0W–0L &middot; Online 2P: 0W–0L
+            </span>
             <button type="button" class="btn-secondary btn-compact" id="profile-customize-btn">
               Customize Wrestler
             </button>
@@ -432,6 +478,69 @@
             Save Look
           </button>
         </div>
+      </div>
+    </div>
+
+    <div
+      class="modal-backdrop hidden"
+      id="leaderboard-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="leaderboard-modal-title"
+    >
+      <div class="modal-card modal-card-wide">
+        <div class="modal-header">
+          <h2 id="leaderboard-modal-title">Top Wrestlers</h2>
+          <button
+            type="button"
+            class="btn-dismiss"
+            id="leaderboard-close"
+            aria-label="Close leaderboard dialog"
+          >
+            &times;
+          </button>
+        </div>
+
+        <div class="modal-tabs modal-tabs-3" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            class="modal-tab active"
+            id="lb-tab-all"
+            aria-selected="true"
+          >
+            Overall
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="modal-tab"
+            id="lb-tab-cpu"
+            aria-selected="false"
+          >
+            vs. CPU
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="modal-tab"
+            id="lb-tab-online"
+            aria-selected="false"
+          >
+            Online 2P
+          </button>
+        </div>
+
+        <div class="lb-head" aria-hidden="true">
+          <span>#</span>
+          <span>Wrestler</span>
+          <span>Record</span>
+          <span>Win %</span>
+          <span>Streak</span>
+        </div>
+
+        <p class="lb-status" id="leaderboard-status">Loading rankings&hellip;</p>
+        <ol class="lb-list" id="leaderboard-list"></ol>
       </div>
     </div>
 

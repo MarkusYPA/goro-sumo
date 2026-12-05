@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { APP_NAME, APP_VERSION, type HealthResponse } from "../shared/constants";
 import { createProfileRouter } from "./profiles";
+import { createStatsRouter } from "./stats";
 
 export type WorkerBindings = Omit<Env, "APP_ENV" | "DB"> & {
   APP_ENV?: string;
@@ -14,6 +15,7 @@ export type AppEnv = {
 export const app = new Hono<AppEnv>();
 
 app.route("/api/profile", createProfileRouter());
+app.route("/api", createStatsRouter());
 
 app.get("/api/health", async (c) => {
   const envName = c.env?.APP_ENV ?? "local";
