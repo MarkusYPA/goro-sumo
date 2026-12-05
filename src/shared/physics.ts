@@ -42,6 +42,10 @@ export interface Body {
   stamina: number;
   /** Seconds remaining before another dash pull is permitted. */
   dashCooldown: number;
+  /** Seconds remaining before another grab is permitted. */
+  grabCooldown: number;
+  /** Whether other wrestlers can latch onto this body's rim/belt. */
+  grabbable: boolean;
   /** True once body center exits the ring radius. */
   outOfRing: boolean;
 }
@@ -65,6 +69,8 @@ export interface CreateBodyOptions {
   isStatic?: boolean;
   stamina?: number;
   dashCooldown?: number;
+  grabCooldown?: number;
+  grabbable?: boolean;
 }
 
 export interface PhysicsConfig {
@@ -102,6 +108,24 @@ export interface PhysicsConfig {
   positionalCorrectionPercent: number;
   /** Allowed penetration slop to prevent jitter. */
   positionalCorrectionSlop: number;
+  /** Maximum rim-to-rim gap allowed to initiate a grab (logical units). */
+  grabReach: number;
+  /** Target rim-to-rim hand offset while holding a grab (logical units). */
+  grabRestLength: number;
+  /** Maximum hold duration in seconds before grip slips automatically. */
+  grabMaxDuration: number;
+  /** Cooldown in seconds after releasing or breaking a grab. */
+  grabCooldownSeconds: number;
+  /** Soft constraint harmonic frequency (Hz) governing grip tightness. */
+  grabFrequencyHz: number;
+  /** Soft constraint damping ratio (0..1+) preventing tether oscillation. */
+  grabDampingRatio: number;
+  /** Constraint tension force above which the grip snaps cleanly. */
+  grabBreakForce: number;
+  /** Anchor separation distance above which the grip snaps cleanly. */
+  grabBreakDistance: number;
+  /** Extra torque leverage when pulling off-center while holding a grab. */
+  grabThrowTorqueBoost: number;
 }
 
 export const DEFAULT_PHYSICS_CONFIG: Readonly<PhysicsConfig> = Object.freeze({
@@ -122,13 +146,66 @@ export const DEFAULT_PHYSICS_CONFIG: Readonly<PhysicsConfig> = Object.freeze({
   collisionIterations: 2,
   positionalCorrectionPercent: 0.85,
   positionalCorrectionSlop: 0.01,
+  grabReach: 28,
+  grabRestLength: 6,
+  grabMaxDuration: 2.6,
+  grabCooldownSeconds: 0.4,
+  grabFrequencyHz: 7.5,
+  grabDampingRatio: 0.85,
+  grabBreakForce: 22000,
+  grabBreakDistance: 76,
+  grabThrowTorqueBoost: 2.2,
 });
+
+export interface GrabJoint {
+  id: string;
+  grabberId: string;
+  targetId: string;
+  /** Local angle on grabber's rim (radians relative to grabber.angle). */
+  grabberLocalAngle: number;
+  /** Local angle on target's rim (radians relative to target.angle). */
+  targetLocalAngle: number;
+  /** Seconds held so far. */
+  elapsed: number;
+  /** Maximum hold duration in seconds. */
+  maxDuration: number;
+  /** Latest constraint tension force (units/s^2 * mass) for UI feedback. */
+  tension: number;
+}
+
+export type GrabStartRejectReason =
+  | "grabber_not_found"
+  | "static_grabber"
+  | "out_of_ring"
+  | "cooldown"
+  | "already_grabbing"
+  | "no_target_in_reach";
+
+export interface GrabStartResult {
+  started: boolean;
+  reason?: GrabStartRejectReason;
+  grab?: GrabJoint;
+}
+
+export type GrabBreakReason =
+  | "timeout"
+  | "force_break"
+  | "ring_out"
+  | "missing_body";
+
+export interface GrabBreakEvent {
+  grabId: string;
+  grabberId: string;
+  targetId: string;
+  reason: GrabBreakReason;
+}
 
 export interface WorldState {
   tick: number;
   time: number;
   config: PhysicsConfig;
   bodies: Body[];
+  grabs: GrabJoint[];
 }
 
 export interface PullInput {
@@ -190,6 +267,7 @@ export interface StepResult {
   tick: number;
   collisions: CollisionEvent[];
   ringOuts: RingOutEvent[];
+  grabBreaks: GrabBreakEvent[];
 }
 
 const EPSILON = 1e-9;
@@ -265,6 +343,8 @@ export function createBody(
     isStatic,
     stamina: clamp(options.stamina ?? 1, 0, 1),
     dashCooldown: Math.max(options.dashCooldown ?? 0, 0),
+    grabCooldown: Math.max(options.grabCooldown ?? 0, 0),
+    grabbable: options.grabbable ?? true,
     outOfRing: isOutOfRing(x, y, ringRadius),
   };
 }
@@ -289,6 +369,7 @@ export function createWorld(
       ...b,
       outOfRing: isOutOfRing(b.x, b.y, config.ringRadius),
     })),
+    grabs: [],
   };
 }
 
@@ -301,11 +382,139 @@ export function cloneWorld(world: WorldState): WorldState {
     time: world.time,
     config: { ...world.config },
     bodies: world.bodies.map((b) => ({ ...b })),
+    grabs: world.grabs.map((g) => ({ ...g })),
   };
 }
 
 export function findBody(world: WorldState, id: string): Body | undefined {
   return world.bodies.find((b) => b.id === id);
+}
+
+/**
+ * Compute world-space coordinates of a body's rim anchor (optionally offset outward by `extraRadius`).
+ */
+export function getGrabAnchorWorld(
+  body: Body,
+  localAngle: number,
+  extraRadius: number = 0,
+): Vec2 {
+  const worldAngle = body.angle + localAngle;
+  const dist = body.radius + extraRadius;
+  return {
+    x: body.x + Math.cos(worldAngle) * dist,
+    y: body.y + Math.sin(worldAngle) * dist,
+  };
+}
+
+/**
+ * Find the active grab held by a given grabber, if any.
+ */
+export function getActiveGrab(
+  world: WorldState,
+  grabberId: string,
+): GrabJoint | undefined {
+  return world.grabs.find((g) => g.grabberId === grabberId);
+}
+
+/**
+ * Find the nearest grabbable target currently within `config.grabReach` rim-to-rim distance.
+ */
+export function findGrabbableTarget(
+  world: WorldState,
+  grabberId: string,
+  preferredTargetId?: string,
+): Body | null {
+  const grabber = findBody(world, grabberId);
+  if (!grabber || grabber.isStatic || grabber.outOfRing) {
+    return null;
+  }
+
+  let best: Body | null = null;
+  let bestGap = Infinity;
+
+  for (let i = 0; i < world.bodies.length; i++) {
+    const candidate = world.bodies[i];
+    if (candidate.id === grabberId) continue;
+    if (!candidate.grabbable || candidate.outOfRing) continue;
+    if (preferredTargetId && candidate.id !== preferredTargetId) continue;
+
+    const dist = Math.hypot(candidate.x - grabber.x, candidate.y - grabber.y);
+    const rimGap = dist - (grabber.radius + candidate.radius);
+    if (rimGap <= world.config.grabReach && rimGap < bestGap) {
+      bestGap = rimGap;
+      best = candidate;
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Latch a grabber onto the nearest grabbable target within reach.
+ */
+export function startGrab(
+  world: WorldState,
+  grabberId: string,
+  preferredTargetId?: string,
+): GrabStartResult {
+  const grabber = findBody(world, grabberId);
+  if (!grabber) {
+    return { started: false, reason: "grabber_not_found" };
+  }
+  if (grabber.isStatic) {
+    return { started: false, reason: "static_grabber" };
+  }
+  if (grabber.outOfRing) {
+    return { started: false, reason: "out_of_ring" };
+  }
+  if (getActiveGrab(world, grabberId)) {
+    return { started: false, reason: "already_grabbing" };
+  }
+  if (grabber.grabCooldown > 0) {
+    return { started: false, reason: "cooldown" };
+  }
+
+  const target = findGrabbableTarget(world, grabberId, preferredTargetId);
+  if (!target) {
+    return { started: false, reason: "no_target_in_reach" };
+  }
+
+  const dx = target.x - grabber.x;
+  const dy = target.y - grabber.y;
+  const angleToTarget = dx * dx + dy * dy <= EPSILON ? grabber.angle : Math.atan2(dy, dx);
+  const angleToGrabber = normalizeAngle(angleToTarget + Math.PI);
+
+  const grab: GrabJoint = {
+    id: `${grabber.id}->${target.id}@${world.tick}`,
+    grabberId: grabber.id,
+    targetId: target.id,
+    grabberLocalAngle: normalizeAngle(angleToTarget - grabber.angle),
+    targetLocalAngle: normalizeAngle(angleToGrabber - target.angle),
+    elapsed: 0,
+    maxDuration: world.config.grabMaxDuration,
+    tension: 0,
+  };
+
+  world.grabs.push(grab);
+  return { started: true, grab };
+}
+
+/**
+ * Voluntarily release an active grab, preserving tangential velocity for spin-throws.
+ */
+export function releaseGrab(world: WorldState, grabberId: string): boolean {
+  const idx = world.grabs.findIndex((g) => g.grabberId === grabberId);
+  if (idx === -1) return false;
+
+  world.grabs.splice(idx, 1);
+  const grabber = findBody(world, grabberId);
+  if (grabber && !grabber.isStatic) {
+    grabber.grabCooldown = Math.max(
+      grabber.grabCooldown,
+      world.config.grabCooldownSeconds,
+    );
+  }
+  return true;
 }
 
 /**
@@ -317,6 +526,7 @@ export function computePullPreview(
   anchorOffset: Vec2,
   pullVector: Vec2,
   config: PhysicsConfig = DEFAULT_PHYSICS_CONFIG,
+  isGrabbing: boolean = false,
 ): PullResult {
   const clampedAnchor = clampVector(anchorOffset, body.radius);
   const pullLen = Math.hypot(pullVector.x, pullVector.y);
@@ -362,11 +572,12 @@ export function computePullPreview(
     y: dirY * baseImpulseMag * linearScale,
   };
 
-  // Rotational impulse tau = (r x J_base) * torqueScale
+  // Rotational impulse tau = (r x J_base) * torqueScale (boosted while planting feet for a grab throw)
   const rawTorque =
     clampedAnchor.x * (dirY * baseImpulseMag) -
     clampedAnchor.y * (dirX * baseImpulseMag);
-  const angularImpulse = rawTorque * config.torqueScale;
+  const torqueBoost = isGrabbing ? config.grabThrowTorqueBoost : 1;
+  const angularImpulse = rawTorque * config.torqueScale * torqueBoost;
 
   const deltaVx = linearImpulse.x / body.mass;
   const deltaVy = linearImpulse.y / body.mass;
@@ -439,11 +650,13 @@ export function applyPull(world: WorldState, input: PullInput): PullResult {
     };
   }
 
+  const isGrabbing = Boolean(getActiveGrab(world, body.id));
   const preview = computePullPreview(
     body,
     input.anchorOffset,
     input.pullVector,
     world.config,
+    isGrabbing,
   );
   if (!preview.applied) {
     return preview;
@@ -599,6 +812,169 @@ function resolveCircleCollision(
   }
 }
 
+function solveGrabConstraints(
+  world: WorldState,
+  dt: number,
+  grabBreaks: GrabBreakEvent[],
+): void {
+  if (world.grabs.length === 0) return;
+
+  const { config } = world;
+  const omega = Math.PI * 2 * Math.max(config.grabFrequencyHz, 0.5);
+  const damping = 2 * Math.max(config.grabDampingRatio, 0.1) * omega;
+  const stiffness = omega * omega;
+  const denomSoft = damping + dt * stiffness;
+  const beta = (dt * stiffness) / denomSoft;
+  const gammaRel = 1 / (dt * denomSoft);
+
+  const remaining: GrabJoint[] = [];
+
+  for (let i = 0; i < world.grabs.length; i++) {
+    const grab = world.grabs[i];
+    const grabber = findBody(world, grab.grabberId);
+    const target = findBody(world, grab.targetId);
+
+    if (!grabber || !target || (grabber.isStatic && target.isStatic)) {
+      grabBreaks.push({
+        grabId: grab.id,
+        grabberId: grab.grabberId,
+        targetId: grab.targetId,
+        reason: "missing_body",
+      });
+      continue;
+    }
+
+    if (grabber.outOfRing || target.outOfRing) {
+      if (!grabber.isStatic) {
+        grabber.grabCooldown = Math.max(
+          grabber.grabCooldown,
+          config.grabCooldownSeconds,
+        );
+      }
+      grabBreaks.push({
+        grabId: grab.id,
+        grabberId: grab.grabberId,
+        targetId: grab.targetId,
+        reason: "ring_out",
+      });
+      continue;
+    }
+
+    grab.elapsed += dt;
+    if (grab.elapsed >= grab.maxDuration) {
+      grabber.grabCooldown = Math.max(
+        grabber.grabCooldown,
+        config.grabCooldownSeconds,
+      );
+      grabBreaks.push({
+        grabId: grab.id,
+        grabberId: grab.grabberId,
+        targetId: grab.targetId,
+        reason: "timeout",
+      });
+      continue;
+    }
+
+    const handWorld = getGrabAnchorWorld(
+      grabber,
+      grab.grabberLocalAngle,
+      config.grabRestLength,
+    );
+    const targetWorld = getGrabAnchorWorld(target, grab.targetLocalAngle, 0);
+
+    // Grabber whips from its rim; belt force pulls near target's torso (center of mass)
+    // so spinning throws sling the opponent's body instead of merely spinning them in place.
+    const rAx = handWorld.x - grabber.x;
+    const rAy = handWorld.y - grabber.y;
+    const targetTorsoLever = 0.2;
+    const rBx = (targetWorld.x - target.x) * targetTorsoLever;
+    const rBy = (targetWorld.y - target.y) * targetTorsoLever;
+
+    const errX = targetWorld.x - handWorld.x;
+    const errY = targetWorld.y - handWorld.y;
+    const stretch = Math.hypot(errX, errY);
+
+    if (stretch > config.grabBreakDistance) {
+      grabber.grabCooldown = Math.max(
+        grabber.grabCooldown,
+        config.grabCooldownSeconds,
+      );
+      grabBreaks.push({
+        grabId: grab.id,
+        grabberId: grab.grabberId,
+        targetId: grab.targetId,
+        reason: "force_break",
+      });
+      continue;
+    }
+
+    const invMassA = grabber.isStatic ? 0 : 1 / grabber.mass;
+    const invMassB = target.isStatic ? 0 : 1 / target.mass;
+    const invMassSum = invMassA + invMassB;
+    const invInertiaA = grabber.isStatic ? 0 : 1 / grabber.inertia;
+    const invInertiaB = target.isStatic ? 0 : 1 / target.inertia;
+
+    // 2x2 effective mass matrix K with dimensionless soft-constraint compliance.
+    const gamma = gammaRel * invMassSum;
+    const kxx = invMassSum + invInertiaA * rAy * rAy + invInertiaB * rBy * rBy + gamma;
+    const kyy = invMassSum + invInertiaA * rAx * rAx + invInertiaB * rBx * rBx + gamma;
+    const kxy = -invInertiaA * rAx * rAy - invInertiaB * rBx * rBy;
+    const det = kxx * kyy - kxy * kxy;
+
+    if (det <= EPSILON) {
+      remaining.push(grab);
+      continue;
+    }
+
+    const vAx = grabber.vx - grabber.angularVelocity * rAy;
+    const vAy = grabber.vy + grabber.angularVelocity * rAx;
+    const vBx = target.vx - target.angularVelocity * rBy;
+    const vBy = target.vy + target.angularVelocity * rBx;
+
+    const rvx = vBx - vAx;
+    const rvy = vBy - vAy;
+
+    const rhsX = -(rvx + (beta / dt) * errX);
+    const rhsY = -(rvy + (beta / dt) * errY);
+
+    const jx = (kyy * rhsX - kxy * rhsY) / det;
+    const jy = (-kxy * rhsX + kxx * rhsY) / det;
+    const tension = Math.hypot(jx, jy) / dt;
+    grab.tension = tension;
+
+    if (tension > config.grabBreakForce) {
+      grabber.grabCooldown = Math.max(
+        grabber.grabCooldown,
+        config.grabCooldownSeconds,
+      );
+      grabBreaks.push({
+        grabId: grab.id,
+        grabberId: grab.grabberId,
+        targetId: grab.targetId,
+        reason: "force_break",
+      });
+      continue;
+    }
+
+    if (!grabber.isStatic) {
+      grabber.vx -= jx * invMassA;
+      grabber.vy -= jy * invMassA;
+      grabber.angularVelocity -= (rAx * jy - rAy * jx) * invInertiaA;
+      clampBodySpeeds(grabber, config);
+    }
+    if (!target.isStatic) {
+      target.vx += jx * invMassB;
+      target.vy += jy * invMassB;
+      target.angularVelocity += (rBx * jy - rBy * jx) * invInertiaB;
+      clampBodySpeeds(target, config);
+    }
+
+    remaining.push(grab);
+  }
+
+  world.grabs = remaining;
+}
+
 /**
  * Advance the physics world by a fixed timestep `dt` (in seconds).
  * Mutates `world` in place for zero-allocation 60Hz execution and returns events.
@@ -608,12 +984,22 @@ export function stepWorld(
   dt: number = world.config.fixedDt,
 ): StepResult {
   if (dt <= 0) {
-    return { tick: world.tick, collisions: [], ringOuts: [] };
+    return { tick: world.tick, collisions: [], ringOuts: [], grabBreaks: [] };
   }
 
   const { config, bodies } = world;
   const collisions: CollisionEvent[] = [];
   const ringOuts: RingOutEvent[] = [];
+  const grabBreaks: GrabBreakEvent[] = [];
+
+  // Bodies currently being hoisted/swung by a belt grab experience reduced ground drag.
+  let grabbedTargetIds: Set<string> | null = null;
+  if (world.grabs.length > 0) {
+    grabbedTargetIds = new Set<string>();
+    for (let i = 0; i < world.grabs.length; i++) {
+      grabbedTargetIds.add(world.grabs[i].targetId);
+    }
+  }
 
   // 1. Update cooldowns, stamina, integrate motion, and apply clay damping.
   for (let i = 0; i < bodies.length; i++) {
@@ -622,6 +1008,9 @@ export function stepWorld(
 
     if (body.dashCooldown > 0) {
       body.dashCooldown = Math.max(0, body.dashCooldown - dt);
+    }
+    if (body.grabCooldown > 0) {
+      body.grabCooldown = Math.max(0, body.grabCooldown - dt);
     }
     if (body.stamina < 1) {
       body.stamina = Math.min(1, body.stamina + config.staminaRegenPerSecond * dt);
@@ -632,8 +1021,9 @@ export function stepWorld(
     body.angle = normalizeAngle(body.angle + body.angularVelocity * dt);
 
     // Exponential damping is stable across timesteps.
-    const linDecay = Math.exp(-body.linearDamping * dt);
-    const angDecay = Math.exp(-body.angularDamping * dt);
+    const dragScale = grabbedTargetIds?.has(body.id) ? 0.45 : 1;
+    const linDecay = Math.exp(-body.linearDamping * dragScale * dt);
+    const angDecay = Math.exp(-body.angularDamping * dragScale * dt);
     body.vx *= linDecay;
     body.vy *= linDecay;
     body.angularVelocity *= angDecay;
@@ -648,7 +1038,10 @@ export function stepWorld(
     }
   }
 
-  // 2. Resolve circle-circle collisions (multiple passes for pileup stability).
+  // 2. Solve active grab constraints (belt-throw joints, timers, break thresholds).
+  solveGrabConstraints(world, dt, grabBreaks);
+
+  // 3. Resolve circle-circle collisions (multiple passes for pileup stability).
   const iterations = Math.max(1, Math.floor(config.collisionIterations));
   for (let iter = 0; iter < iterations; iter++) {
     const recordEvent = iter === 0;
@@ -659,7 +1052,7 @@ export function stepWorld(
     }
   }
 
-  // 3. Detect newly crossed ring-outs.
+  // 4. Detect newly crossed ring-outs and release any grabs involving ringed-out bodies.
   for (let i = 0; i < bodies.length; i++) {
     const body = bodies[i];
     const nowOut = isOutOfRing(body.x, body.y, config.ringRadius);
@@ -669,6 +1062,26 @@ export function stepWorld(
     body.outOfRing = nowOut;
   }
 
+  if (ringOuts.length > 0 && world.grabs.length > 0) {
+    world.grabs = world.grabs.filter((grab) => {
+      const g = findBody(world, grab.grabberId);
+      const t = findBody(world, grab.targetId);
+      if (g?.outOfRing || t?.outOfRing) {
+        if (g && !g.isStatic) {
+          g.grabCooldown = Math.max(g.grabCooldown, config.grabCooldownSeconds);
+        }
+        grabBreaks.push({
+          grabId: grab.id,
+          grabberId: grab.grabberId,
+          targetId: grab.targetId,
+          reason: "ring_out",
+        });
+        return false;
+      }
+      return true;
+    });
+  }
+
   world.tick += 1;
   world.time += dt;
 
@@ -676,5 +1089,6 @@ export function stepWorld(
     tick: world.tick,
     collisions,
     ringOuts,
+    grabBreaks,
   };
 }

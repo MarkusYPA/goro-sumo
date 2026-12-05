@@ -118,12 +118,100 @@ body {
   flex-shrink: 0;
 }
 
+.btn-grab {
+  position: relative;
+  overflow: hidden;
+  appearance: none;
+  min-width: 112px;
+  min-height: 44px;
+  padding: 0.5rem 1.25rem;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 243, 214, 0.28);
+  background: rgba(255, 243, 214, 0.08);
+  color: var(--text-muted);
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  touch-action: none;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    box-shadow 120ms ease,
+    transform 80ms ease;
+}
+
+.btn-grab .grab-label {
+  position: relative;
+  z-index: 1;
+}
+
+.btn-grab .grab-meter {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: rgba(52, 211, 153, 0.25);
+  pointer-events: none;
+}
+
+.btn-grab[data-state="ready"] {
+  border-color: var(--ok);
+  background: rgba(52, 211, 153, 0.18);
+  color: #ecfdf5;
+  box-shadow: 0 0 16px rgba(52, 211, 153, 0.42);
+}
+
+.btn-grab[data-state="ready"] .grab-meter {
+  background: rgba(52, 211, 153, 0.22);
+}
+
+.btn-grab[data-state="holding"] {
+  border-color: #fbbf24;
+  background: rgba(245, 158, 11, 0.22);
+  color: #fffbeb;
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.5);
+  transform: scale(0.97);
+}
+
+.btn-grab[data-state="holding"] .grab-meter {
+  background: rgba(251, 191, 36, 0.42);
+}
+
+.btn-grab[data-state="warning"] {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.24);
+  color: #fef2f2;
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.55);
+  transform: scale(0.97);
+}
+
+.btn-grab[data-state="warning"] .grab-meter {
+  background: rgba(239, 68, 68, 0.5);
+}
+
+.btn-grab[data-state="cooldown"] {
+  border-color: rgba(245, 158, 11, 0.35);
+  color: rgba(210, 191, 165, 0.65);
+}
+
+.btn-grab[data-state="cooldown"] .grab-meter {
+  background: rgba(245, 158, 11, 0.2);
+}
+
+.btn-grab[data-state="miss"] {
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+}
+
 .btn-reset {
   appearance: none;
+  min-height: 44px;
   border: 1px solid rgba(255, 243, 214, 0.25);
   background: rgba(217, 70, 62, 0.22);
   color: #fff3d6;
-  padding: 0.42rem 0.95rem;
+  padding: 0.45rem 1rem;
   border-radius: 999px;
   font-size: 0.84rem;
   font-weight: 600;

@@ -1,10 +1,12 @@
 import { ARENA_SIZE } from "../shared/constants";
-import type {
-  Body,
-  CollisionEvent,
-  PullResult,
-  Vec2,
-  WorldState,
+import {
+  getGrabAnchorWorld,
+  type Body,
+  type CollisionEvent,
+  type GrabJoint,
+  type PullResult,
+  type Vec2,
+  type WorldState,
 } from "../shared/physics";
 
 export interface ArenaTransform {
@@ -39,6 +41,7 @@ export interface RenderOptions {
   playerId: string;
   aim: AimOverlay | null;
   impacts: readonly ImpactFlash[];
+  grabbableTargetId?: string | null;
 }
 
 export function computeArenaTransform(
@@ -556,6 +559,119 @@ function drawImpacts(
   }
 }
 
+function drawReachIndicator(
+  ctx: CanvasRenderingContext2D,
+  player: Body,
+  target: Body,
+): void {
+  const angleToPlayer = Math.atan2(player.y - target.y, player.x - target.x);
+  ctx.save();
+  ctx.translate(target.x, target.y);
+  ctx.beginPath();
+  ctx.arc(0, 0, target.radius + 7, angleToPlayer - 0.65, angleToPlayer + 0.65);
+  ctx.strokeStyle = "rgba(52, 211, 153, 0.85)";
+  ctx.lineWidth = 3.5;
+  ctx.setLineDash([6, 5]);
+  ctx.lineCap = "round";
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+function drawGrabJoint(
+  ctx: CanvasRenderingContext2D,
+  world: WorldState,
+  grab: GrabJoint,
+): void {
+  const grabber = world.bodies.find((b) => b.id === grab.grabberId);
+  const target = world.bodies.find((b) => b.id === grab.targetId);
+  if (!grabber || !target) return;
+
+  const aRim = getGrabAnchorWorld(grabber, grab.grabberLocalAngle, 0);
+  const bRim = getGrabAnchorWorld(target, grab.targetLocalAngle, 0);
+  const remainingFrac = Math.max(0, 1 - grab.elapsed / Math.max(grab.maxDuration, 0.01));
+  const stressFrac = Math.min(grab.tension / Math.max(world.config.grabBreakForce, 1), 1);
+  const isWarning = remainingFrac < 0.28 || stressFrac > 0.72;
+
+  const tetherColor = isWarning
+    ? "#ef4444"
+    : stressFrac > 0.45
+      ? "#f97316"
+      : "#fbbf24";
+
+  const dx = bRim.x - aRim.x;
+  const dy = bRim.y - aRim.y;
+  const len = Math.max(Math.hypot(dx, dy), 1);
+  const perpX = -dy / len;
+  const perpY = dx / len;
+  const handSpread = 9;
+
+  ctx.save();
+
+  // Two outstretched sumo arms from grabber rim to target mawashi rim
+  for (const side of [-1, 1]) {
+    const startX = aRim.x + perpX * handSpread * side;
+    const startY = aRim.y + perpY * handSpread * side;
+    const endX = bRim.x + perpX * (handSpread * 0.75) * side;
+    const endY = bRim.y + perpY * (handSpread * 0.75) * side;
+
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.lineTo(endX, endY);
+    ctx.strokeStyle = "#5c3a21";
+    ctx.lineWidth = 8;
+    ctx.lineCap = "round";
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.lineTo(endX, endY);
+    ctx.strokeStyle = "#f2be98";
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = "round";
+    ctx.stroke();
+
+    // Gripping hands latched on target rim
+    ctx.beginPath();
+    ctx.arc(endX, endY, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#f6c9a7";
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = "#5c3a21";
+    ctx.stroke();
+  }
+
+  // Central taut belt-tether line
+  ctx.beginPath();
+  ctx.moveTo(aRim.x, aRim.y);
+  ctx.lineTo(bRim.x, bRim.y);
+  ctx.strokeStyle = tetherColor;
+  ctx.lineWidth = 2.5 + stressFrac * 2;
+  ctx.setLineDash(isWarning ? [4, 3] : []);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Grip timer arc centered at the grip midpoint
+  const midX = (aRim.x + bRim.x) / 2;
+  const midY = (aRim.y + bRim.y) / 2;
+  const timerR = 13;
+  const startA = -Math.PI / 2;
+
+  ctx.beginPath();
+  ctx.arc(midX, midY, timerR, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(20, 11, 5, 0.72)";
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(midX, midY, timerR - 2, startA, startA + Math.PI * 2 * remainingFrac);
+  ctx.strokeStyle = tetherColor;
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = "round";
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 export function renderWorld(
   ctx: CanvasRenderingContext2D,
   world: WorldState,
@@ -581,6 +697,13 @@ export function renderWorld(
       world.config.dashStaminaCost,
       world.config.dashCooldownSeconds,
     );
+
+    if (options.grabbableTargetId && world.grabs.every((g) => g.grabberId !== player.id)) {
+      const target = world.bodies.find((b) => b.id === options.grabbableTargetId);
+      if (target) {
+        drawReachIndicator(ctx, player, target);
+      }
+    }
   }
 
   // Draw all bodies
@@ -591,6 +714,11 @@ export function renderWorld(
     } else {
       drawDummyBody(ctx, body);
     }
+  }
+
+  // Draw active grab joints (arms, hands, tension tether, grip timer)
+  for (let i = 0; i < world.grabs.length; i++) {
+    drawGrabJoint(ctx, world, world.grabs[i]);
   }
 
   // Draw body labels
