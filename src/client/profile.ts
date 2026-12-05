@@ -5,6 +5,7 @@ import {
   type ProfileAuthResponse,
   type ProfileErrorResponse,
   type ProfileMeResponse,
+  type ProfileStats,
   type UserProfile,
 } from "../shared/profile";
 
@@ -13,6 +14,7 @@ const SESSION_TOKEN_KEY = "sumo-superdash:session-token";
 export interface ProfileController {
   getProfile: () => UserProfile | null;
   getToken: () => string | null;
+  updateStats: (stats: ProfileStats) => void;
   openModal: (tab?: "register" | "login") => void;
   closeModal: () => void;
 }
@@ -81,6 +83,11 @@ export function setupProfileUI(options: {
 
   const signedInNameEl = document.getElementById("profile-signedin-name");
   const pinStatusBadge = document.getElementById("profile-pin-status");
+  const statWinsEl = document.getElementById("profile-stat-wins");
+  const statLossesEl = document.getElementById("profile-stat-losses");
+  const statStreakEl = document.getElementById("profile-stat-streak");
+  const statRingOutsEl = document.getElementById("profile-stat-ringouts");
+  const statSplitEl = document.getElementById("profile-stat-split");
   const pinSubmitBtn = document.getElementById("profile-pin-submit");
   const signOutBtn = document.getElementById("profile-signout-btn");
   const feedbackEl = document.getElementById("profile-feedback");
@@ -136,6 +143,18 @@ export function setupProfileUI(options: {
       }
       if (pinSubmitBtn) {
         pinSubmitBtn.textContent = currentProfile.hasPin ? "Update PIN" : "Save 4-Digit PIN";
+      }
+
+      const s = currentProfile.stats;
+      const totalWins = s.cpuWins + s.onlineWins;
+      const totalLosses = s.cpuLosses + s.onlineLosses;
+      const totalRingOuts = s.cpuRingOuts + s.onlineRingOuts;
+      if (statWinsEl) statWinsEl.textContent = String(totalWins);
+      if (statLossesEl) statLossesEl.textContent = String(totalLosses);
+      if (statStreakEl) statStreakEl.textContent = String(s.bestStreak);
+      if (statRingOutsEl) statRingOutsEl.textContent = String(totalRingOuts);
+      if (statSplitEl) {
+        statSplitEl.textContent = `vs. CPU: ${s.cpuWins}W–${s.cpuLosses}L · Online 2P: ${s.onlineWins}W–${s.onlineLosses}L`;
       }
     } else {
       syncGuestTabs();
@@ -367,6 +386,12 @@ export function setupProfileUI(options: {
   return {
     getProfile: () => currentProfile,
     getToken: () => currentToken,
+    updateStats: (stats) => {
+      if (!currentProfile) return;
+      currentProfile = { ...currentProfile, stats };
+      syncProfileUI();
+      options.onProfileChange(currentProfile);
+    },
     openModal,
     closeModal,
   };
