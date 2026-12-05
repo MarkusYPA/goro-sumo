@@ -9,6 +9,7 @@ import {
   type WorldState,
 } from "../shared/physics";
 
+import { drawDohyoCached } from "./dohyo";
 import type { FxParticle, FxShockwave, FxState, FxTrail } from "./fx";
 
 export interface ArenaTransform {
@@ -119,75 +120,6 @@ export function createImpactFlash(event: CollisionEvent): ImpactFlash {
     maxAge: 0.24,
     strength: Math.min(event.impactSpeed / 360, 1.25),
   };
-}
-
-function drawDohyo(ctx: CanvasRenderingContext2D, ringRadius: number): void {
-  const half = ARENA_SIZE / 2;
-
-  // Outer dojo wooden floor
-  ctx.fillStyle = "#5c3b22";
-  ctx.fillRect(-half, -half, ARENA_SIZE, ARENA_SIZE);
-
-  // Subtle wood plank lines
-  ctx.strokeStyle = "rgba(35, 20, 10, 0.25)";
-  ctx.lineWidth = 2;
-  for (let y = -half + 40; y < half; y += 60) {
-    ctx.beginPath();
-    ctx.moveTo(-half, y);
-    ctx.lineTo(half, y);
-    ctx.stroke();
-  }
-
-  // Raised square clay dohyo platform
-  const pad = 26;
-  const matHalf = half - pad;
-  ctx.fillStyle = "#b58252";
-  ctx.fillRect(-matHalf, -matHalf, matHalf * 2, matHalf * 2);
-  ctx.strokeStyle = "#6e4222";
-  ctx.lineWidth = 4;
-  ctx.strokeRect(-matHalf, -matHalf, matHalf * 2, matHalf * 2);
-
-  // Sand ring interior
-  const sandGrad = ctx.createRadialGradient(0, 0, 18, 0, 0, ringRadius);
-  sandGrad.addColorStop(0, "#f2d8aa");
-  sandGrad.addColorStop(0.82, "#dfb77b");
-  sandGrad.addColorStop(1, "#cfa060");
-  ctx.beginPath();
-  ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
-  ctx.fillStyle = sandGrad;
-  ctx.fill();
-
-  // Straw bale boundary (tawara)
-  ctx.beginPath();
-  ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
-  ctx.strokeStyle = "#c9973e";
-  ctx.lineWidth = 14;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
-  ctx.setLineDash([12, 10]);
-  ctx.strokeStyle = "#7a5318";
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // Center subtle clay mark
-  ctx.beginPath();
-  ctx.arc(0, 0, 5, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(122, 83, 24, 0.22)";
-  ctx.fill();
-
-  // Starting lines (shikiri-sen)
-  ctx.strokeStyle = "#fff7e6";
-  ctx.lineWidth = 5;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(-44, -36);
-  ctx.lineTo(-44, 36);
-  ctx.moveTo(44, -36);
-  ctx.lineTo(44, 36);
-  ctx.stroke();
 }
 
 function drawStaminaRing(
@@ -948,7 +880,7 @@ export function renderWorld(
   );
   ctx.scale(transform.scale, transform.scale);
 
-  drawDohyo(ctx, world.config.ringRadius);
+  drawDohyoCached(ctx, world.config.ringRadius, transform.scale * transform.dpr);
 
   // Ground clay dust puffs and dash/spin motion trails underneath wrestlers
   if (options.fx) {
