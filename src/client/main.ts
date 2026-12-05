@@ -1,12 +1,14 @@
+import type { HealthResponse } from "../shared/constants";
 import {
-  START_OFFSET,
-  type HealthResponse,
-} from "../shared/constants";
+  DOJO_PLAYER_ID,
+  DOJO_PRESETS,
+  createDojoWorld,
+  getDojoRoundStatus,
+  type DojoPresetId,
+} from "../shared/dojo";
 import {
   DEFAULT_PHYSICS_CONFIG,
   applyPull,
-  createBody,
-  createWorld,
   findBody,
   findGrabbableTarget,
   getActiveGrab,
@@ -24,32 +26,10 @@ import {
   type ImpactFlash,
 } from "./renderer";
 
-const PLAYER_ID = "player";
-const DUMMY_ID = "dummy-1";
 const MAX_FRAME_DT = 0.05;
 const AUTO_RESET_DELAY_SECONDS = 1.25;
-
-function createInitialWorld(): WorldState {
-  return createWorld([
-    createBody({
-      id: PLAYER_ID,
-      kind: "wrestler",
-      x: -START_OFFSET,
-      y: 0,
-      angle: 0,
-    }),
-    createBody({
-      id: DUMMY_ID,
-      kind: "dummy",
-      x: START_OFFSET,
-      y: 0,
-      angle: Math.PI,
-      mass: 1.05,
-      restitution: 0.5,
-      friction: 0.4,
-    }),
-  ]);
-}
+const PARTIAL_BANNER_SECONDS = 1.1;
+const HINT_STORAGE_KEY = "sumo-superdash:hint-dismissed";
 
 async function checkWorkerHealth(): Promise<void> {
   const dot = document.getElementById("status-dot");
@@ -80,27 +60,66 @@ async function checkWorkerHealth(): Promise<void> {
   }
 }
 
-function mountArena(canvas: HTMLCanvasElement): void {
+function setupControlsHint(): void {
+  const hint = document.getElementById("controls-hint");
+  const dismissBtn = document.getElementById("hint-dismiss");
+  const helpToggle = document.getElementById("help-toggle");
+  if (!hint || !dismissBtn || !helpToggle) return;
+
+  const setHintVisible = (visible: boolean): void => {
+    hint.classList.toggle("hidden", !visible);
+    helpToggle.setAttribute("aria-expanded", String(visible));
+    try {
+      window.localStorage.setItem(HINT_STORAGE_KEY, visible ? "0" : "1");
+    } catch {
+      // Ignore storage failures in private browsing.
+    }
+  };
+
+  try {
+    if (window.localStorage.getItem(HINT_STORAGE_KEY) === "1") {
+      setHintVisible(false);
+    }
+  } catch {
+    // Ignore storage failures.
+  }
+
+  dismissBtn.addEventListener("click", () => setHintVisible(false));
+  helpToggle.addEventListener("click", () => {
+    setHintVisible(hint.classList.contains("hidden"));
+  });
+}
+
+function mountDojo(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
   const banner = document.getElementById("ringout-banner");
   const resetBtn = document.getElementById("reset-btn");
+  const presetBar = document.getElementById("preset-bar");
+  const koCountEl = document.getElementById("ko-count");
   const grabBtn = document.getElementById("grab-btn") as HTMLButtonElement | null;
   const grabLabel = document.getElementById("grab-label");
   const grabMeter = document.getElementById("grab-meter");
 
-  let world = createInitialWorld();
+  let activePreset: DojoPresetId = "one-dummy";
+  let world: WorldState = createDojoWorld(activePreset);
   let transform: ArenaTransform = syncCanvasSize(canvas);
   let impacts: ImpactFlash[] = [];
+  let sessionRingOuts = 0;
   let pendingResetTimer: number | null = null;
+  let bannerHideTimer: number | null = null;
   let grabFeedbackTimer = 0;
   let lastGrabVisualKey = "";
   let accumulator = 0;
   let lastFrameTime = performance.now();
 
-  const setBanner = (message: string | null): void => {
+  const setBanner = (
+    message: string | null,
+    autoHideSeconds: number | null = null,
+  ): void => {
     if (!banner) return;
+    bannerHideTimer = autoHideSeconds;
     if (!message) {
       banner.textContent = "";
       banner.classList.remove("visible");
@@ -110,33 +129,63 @@ function mountArena(canvas: HTMLCanvasElement): void {
     banner.classList.add("visible");
   };
 
-  const resetRing = (): void => {
+  const updateKoCounter = (): void => {
+    if (koCountEl) {
+      koCountEl.textContent = String(sessionRingOuts);
+    }
+  };
+
+  const resetRing = (presetId: DojoPresetId = activePreset): void => {
+    activePreset = presetId;
     controller.cancel();
-    world = createInitialWorld();
+    world = createDojoWorld(activePreset);
     impacts = [];
     pendingResetTimer = null;
-    grabFeedbackTimer = 0;
     accumulator = 0;
     setBanner(null);
+    syncPresetButtons();
   };
+
+  const presetButtons = new Map<DojoPresetId, HTMLButtonElement>();
+  const syncPresetButtons = (): void => {
+    for (const [id, btn] of presetButtons) {
+      const isActive = id === activePreset;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-pressed", String(isActive));
+    }
+  };
+
+  if (presetBar) {
+    for (const preset of DOJO_PRESETS) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "preset-btn";
+      btn.textContent = preset.shortLabel;
+      btn.title = preset.description;
+      btn.addEventListener("click", () => resetRing(preset.id));
+      presetBar.appendChild(btn);
+      presetButtons.set(preset.id, btn);
+    }
+    syncPresetButtons();
+  }
 
   const controller = new DirectPullController({
     canvas,
     grabButton: grabBtn,
     getWorld: () => world,
     getTransform: () => transform,
-    getControlledBodyId: () => PLAYER_ID,
+    getControlledBodyId: () => DOJO_PLAYER_ID,
     onPull: (input) => {
       applyPull(world, input);
     },
     onGrabStart: () => {
-      const result = startGrab(world, PLAYER_ID);
+      const result = startGrab(world, DOJO_PLAYER_ID);
       if (!result.started && result.reason === "no_target_in_reach") {
         grabFeedbackTimer = 0.28;
       }
     },
     onGrabRelease: () => {
-      releaseGrab(world, PLAYER_ID);
+      releaseGrab(world, DOJO_PLAYER_ID);
     },
   });
 
@@ -157,7 +206,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
     observer.observe(canvas);
   }
 
-  resetBtn?.addEventListener("click", resetRing);
+  resetBtn?.addEventListener("click", () => resetRing());
   window.addEventListener("keydown", (e) => {
     if (e.key === "r" || e.key === "R") {
       resetRing();
@@ -167,8 +216,8 @@ function mountArena(canvas: HTMLCanvasElement): void {
   const syncGrabButtonUI = (grabbableTargetId: string | null): void => {
     if (!grabBtn || !grabLabel || !grabMeter) return;
 
-    const player = findBody(world, PLAYER_ID);
-    const activeGrab = getActiveGrab(world, PLAYER_ID);
+    const player = findBody(world, DOJO_PLAYER_ID);
+    const activeGrab = getActiveGrab(world, DOJO_PLAYER_ID);
 
     let state: "holding" | "warning" | "ready" | "cooldown" | "miss" | "idle" = "idle";
     let label = "GRAB";
@@ -225,10 +274,30 @@ function mountArena(canvas: HTMLCanvasElement): void {
         impacts.push(createImpactFlash(step.collisions[i]));
       }
 
-      if (step.ringOuts.length > 0 && pendingResetTimer === null) {
-        const playerOut = step.ringOuts.some((r) => r.bodyId === PLAYER_ID);
-        setBanner(playerOut ? "RING OUT! Resetting…" : "DUMMY OUT! Nice throw!");
-        pendingResetTimer = AUTO_RESET_DELAY_SECONDS;
+      if (step.ringOuts.length > 0) {
+        const targetOuts = step.ringOuts.filter((r) => r.bodyId !== DOJO_PLAYER_ID);
+        if (targetOuts.length > 0) {
+          sessionRingOuts += targetOuts.length;
+          updateKoCounter();
+        }
+
+        const status = getDojoRoundStatus(world, DOJO_PLAYER_ID);
+        if (status.playerOut && pendingResetTimer === null) {
+          setBanner("RING OUT! Resetting…");
+          pendingResetTimer = AUTO_RESET_DELAY_SECONDS;
+        } else if (status.allTargetsCleared && pendingResetTimer === null) {
+          setBanner(
+            status.targetCount > 1
+              ? `ALL ${status.targetCount} CLEARED! Resetting…`
+              : "DUMMY OUT! Nice throw!",
+          );
+          pendingResetTimer = AUTO_RESET_DELAY_SECONDS;
+        } else if (targetOuts.length > 0 && pendingResetTimer === null) {
+          setBanner(
+            `RING OUT! (${status.ringedOutTargets}/${status.targetCount})`,
+            PARTIAL_BANNER_SECONDS,
+          );
+        }
       }
     }
 
@@ -243,6 +312,13 @@ function mountArena(canvas: HTMLCanvasElement): void {
       grabFeedbackTimer = Math.max(0, grabFeedbackTimer - frameDt);
     }
 
+    if (bannerHideTimer !== null) {
+      bannerHideTimer -= frameDt;
+      if (bannerHideTimer <= 0) {
+        setBanner(null);
+      }
+    }
+
     if (pendingResetTimer !== null) {
       pendingResetTimer -= frameDt;
       if (pendingResetTimer <= 0) {
@@ -250,12 +326,12 @@ function mountArena(canvas: HTMLCanvasElement): void {
       }
     }
 
-    const grabbableTarget = findGrabbableTarget(world, PLAYER_ID);
+    const grabbableTarget = findGrabbableTarget(world, DOJO_PLAYER_ID);
     const grabbableTargetId = grabbableTarget?.id ?? null;
     syncGrabButtonUI(grabbableTargetId);
 
     renderWorld(ctx, world, transform, {
-      playerId: PLAYER_ID,
+      playerId: DOJO_PLAYER_ID,
       aim: controller.getAimOverlay(),
       impacts,
       grabbableTargetId,
@@ -267,8 +343,9 @@ function mountArena(canvas: HTMLCanvasElement): void {
   requestAnimationFrame(frame);
 }
 
+setupControlsHint();
 const canvas = document.getElementById("dohyo");
 if (canvas instanceof HTMLCanvasElement) {
-  mountArena(canvas);
+  mountDojo(canvas);
 }
 void checkWorkerHealth();

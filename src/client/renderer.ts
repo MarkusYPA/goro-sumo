@@ -332,6 +332,135 @@ function drawWrestlerBody(
   ctx.restore();
 }
 
+function drawBarrelBody(ctx: CanvasRenderingContext2D, body: Body): void {
+  const r = body.radius;
+
+  ctx.save();
+  ctx.translate(body.x, body.y);
+  if (body.outOfRing) {
+    ctx.globalAlpha = 0.6;
+  }
+
+  // Heavy grounded drop shadow
+  ctx.beginPath();
+  ctx.arc(0, 6, r, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(0, 0, 0, 0.34)";
+  ctx.fill();
+
+  ctx.rotate(body.angle);
+
+  // Oak barrel top
+  const barrelGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, r * 0.1, 0, 0, r);
+  barrelGrad.addColorStop(0, "#9c6639");
+  barrelGrad.addColorStop(1, "#5c361a");
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = barrelGrad;
+  ctx.fill();
+
+  // Plank seams (makes rotation clearly visible)
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 6, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.strokeStyle = "rgba(42, 22, 8, 0.55)";
+  ctx.lineWidth = 2;
+  for (let offset = -r + 12; offset < r; offset += 12) {
+    ctx.beginPath();
+    ctx.moveTo(-r, offset);
+    ctx.lineTo(r, offset);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Heavy iron outer hoop
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 2.5, 0, Math.PI * 2);
+  ctx.strokeStyle = "#374151";
+  ctx.lineWidth = 6;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.strokeStyle = "#1f2937";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Iron rivets around the hoop
+  ctx.fillStyle = "#9ca3af";
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * (r - 2.5), Math.sin(a) * (r - 2.5), 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Center iron boss + orientation notch
+  ctx.beginPath();
+  ctx.arc(0, 0, 9, 0, Math.PI * 2);
+  ctx.fillStyle = "#374151";
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#111827";
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(r * 0.45, 0, 3.5, 0, Math.PI * 2);
+  ctx.fillStyle = "#d97706";
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawTeppoPost(ctx: CanvasRenderingContext2D, body: Body): void {
+  const r = body.radius;
+
+  ctx.save();
+  ctx.translate(body.x, body.y);
+
+  // Bolted stone/clay anchor ring showing the post is immovable
+  ctx.beginPath();
+  ctx.arc(0, 0, r + 5, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(42, 24, 12, 0.38)";
+  ctx.fill();
+
+  // Cedar wood core
+  const woodGrad = ctx.createRadialGradient(-4, -4, 2, 0, 0, r);
+  woodGrad.addColorStop(0, "#d49b63");
+  woodGrad.addColorStop(0.75, "#9c6230");
+  woodGrad.addColorStop(1, "#6b3e1a");
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = woodGrad;
+  ctx.fill();
+
+  // Concentric tree growth rings
+  ctx.strokeStyle = "rgba(82, 44, 16, 0.45)";
+  ctx.lineWidth = 1.6;
+  for (const frac of [0.28, 0.54, 0.78]) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r * frac, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Braided rope collar around rim (grabbable!)
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.strokeStyle = "#c9973e";
+  ctx.lineWidth = 5;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.setLineDash([5, 5]);
+  ctx.strokeStyle = "#5c3a14";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.restore();
+}
+
 function drawDummyBody(ctx: CanvasRenderingContext2D, body: Body): void {
   const r = body.radius;
 
@@ -350,15 +479,9 @@ function drawDummyBody(ctx: CanvasRenderingContext2D, body: Body): void {
   ctx.rotate(body.angle);
 
   // Woven straw/burlap dummy body
-  const fill =
-    body.kind === "post"
-      ? "#7c4a24"
-      : body.kind === "barrel"
-        ? "#6b4423"
-        : "#d9b46c";
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = fill;
+  ctx.fillStyle = "#d9b46c";
   ctx.fill();
   ctx.lineWidth = 3;
   ctx.strokeStyle = "#5c3a21";
@@ -711,6 +834,10 @@ export function renderWorld(
     const body = world.bodies[i];
     if (body.kind === "wrestler") {
       drawWrestlerBody(ctx, body, body.id === options.playerId);
+    } else if (body.kind === "barrel") {
+      drawBarrelBody(ctx, body);
+    } else if (body.kind === "post") {
+      drawTeppoPost(ctx, body);
     } else {
       drawDummyBody(ctx, body);
     }
@@ -722,13 +849,20 @@ export function renderWorld(
   }
 
   // Draw body labels
-  ctx.font = "700 12px system-ui, sans-serif";
+  ctx.font = "700 11px system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.fillStyle = "rgba(42, 24, 12, 0.82)";
   for (let i = 0; i < world.bodies.length; i++) {
     const body = world.bodies[i];
-    const label = body.id === options.playerId ? "YOU" : "DUMMY";
-    ctx.fillText(label, body.x, body.y + body.radius + 22);
+    const label =
+      body.id === options.playerId
+        ? "YOU"
+        : body.kind === "barrel"
+          ? "BARREL"
+          : body.kind === "post"
+            ? "TEPPO"
+            : "DUMMY";
+    ctx.fillText(label, body.x, body.y + body.radius + 20);
   }
 
   // Collision impact rings
