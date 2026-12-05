@@ -42,6 +42,7 @@ export interface RenderOptions {
   aim: AimOverlay | null;
   impacts: readonly ImpactFlash[];
   grabbableTargetId?: string | null;
+  bodyLabels?: Readonly<Record<string, string>>;
 }
 
 export function computeArenaTransform(
@@ -855,13 +856,16 @@ export function renderWorld(
   for (let i = 0; i < world.bodies.length; i++) {
     const body = world.bodies[i];
     const label =
-      body.id === options.playerId
+      options.bodyLabels?.[body.id] ??
+      (body.id === options.playerId
         ? "YOU"
-        : body.kind === "barrel"
-          ? "BARREL"
-          : body.kind === "post"
-            ? "TEPPO"
-            : "DUMMY";
+        : body.kind === "wrestler"
+          ? "CPU"
+          : body.kind === "barrel"
+            ? "BARREL"
+            : body.kind === "post"
+              ? "TEPPO"
+              : "DUMMY");
     ctx.fillText(label, body.x, body.y + body.radius + 20);
   }
 
