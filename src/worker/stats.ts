@@ -1,6 +1,10 @@
 import { Hono } from "hono";
 import { resolveWrestlerVisuals } from "../shared/customization";
-import { parseCustomizationJson } from "../shared/profile";
+import {
+  EMPTY_PROFILE_STATS,
+  parseCustomizationJson,
+  type ProfileStats,
+} from "../shared/profile";
 import {
   computeNextProfileStats,
   computeWinRate,
@@ -9,11 +13,100 @@ import {
   type LeaderboardEntry,
   type LeaderboardMode,
   type LeaderboardResponse,
+  type RecordMatchRequest,
   type RecordMatchResponse,
   type StatsErrorResponse,
 } from "../shared/stats";
 import type { AppEnv } from "./index";
 import { authenticateRequest, mapRowToProfile } from "./profiles";
+
+interface ProfileStatsRow {
+  cpu_wins: number;
+  cpu_losses: number;
+  cpu_ring_outs: number;
+  online_wins: number;
+  online_losses: number;
+  online_ring_outs: number;
+  current_streak: number;
+  best_streak: number;
+}
+
+/**
+ * Authoritative D1 helper to record a completed match for a verified `profileId`.
+ * Shared by POST /api/stats/match (CPU) and SumoRoom Durable Object (Online 2P).
+ */
+export async function recordProfileMatchStat(
+  db: D1Database,
+  profileId: string,
+  result: RecordMatchRequest,
+  existingStats?: ProfileStats,
+): Promise<ProfileStats> {
+  let current = existingStats;
+  if (!current) {
+    const row = await db
+      .prepare(
+        `SELECT
+           cpu_wins, cpu_losses, cpu_ring_outs,
+           online_wins, online_losses, online_ring_outs,
+           current_streak, best_streak
+         FROM profile_stats
+         WHERE profile_id = ?`,
+      )
+      .bind(profileId)
+      .first<ProfileStatsRow>();
+
+    current = row
+      ? {
+          cpuWins: row.cpu_wins ?? 0,
+          cpuLosses: row.cpu_losses ?? 0,
+          cpuRingOuts: row.cpu_ring_outs ?? 0,
+          onlineWins: row.online_wins ?? 0,
+          onlineLosses: row.online_losses ?? 0,
+          onlineRingOuts: row.online_ring_outs ?? 0,
+          currentStreak: row.current_streak ?? 0,
+          bestStreak: row.best_streak ?? 0,
+        }
+      : { ...EMPTY_PROFILE_STATS };
+  }
+
+  const nextStats = computeNextProfileStats(current, result);
+  const nowIso = new Date().toISOString();
+
+  await db
+    .prepare(
+      `INSERT INTO profile_stats (
+         profile_id, cpu_wins, cpu_losses, cpu_ring_outs,
+         online_wins, online_losses, online_ring_outs,
+         current_streak, best_streak, updated_at
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(profile_id) DO UPDATE SET
+         cpu_wins = excluded.cpu_wins,
+         cpu_losses = excluded.cpu_losses,
+         cpu_ring_outs = excluded.cpu_ring_outs,
+         online_wins = excluded.online_wins,
+         online_losses = excluded.online_losses,
+         online_ring_outs = excluded.online_ring_outs,
+         current_streak = excluded.current_streak,
+         best_streak = excluded.best_streak,
+         updated_at = excluded.updated_at`,
+    )
+    .bind(
+      profileId,
+      nextStats.cpuWins,
+      nextStats.cpuLosses,
+      nextStats.cpuRingOuts,
+      nextStats.onlineWins,
+      nextStats.onlineLosses,
+      nextStats.onlineRingOuts,
+      nextStats.currentStreak,
+      nextStats.bestStreak,
+      nowIso,
+    )
+    .run();
+
+  return nextStats;
+}
 
 const MAX_LEADERBOARD_ENTRIES = 25;
 
@@ -126,41 +219,12 @@ export function createStatsRouter(): Hono<AppEnv> {
       }
 
       const currentProfile = mapRowToProfile(row);
-      const nextStats = computeNextProfileStats(currentProfile.stats, validation.value);
-      const nowIso = new Date().toISOString();
-
-      await db
-        .prepare(
-          `INSERT INTO profile_stats (
-             profile_id, cpu_wins, cpu_losses, cpu_ring_outs,
-             online_wins, online_losses, online_ring_outs,
-             current_streak, best_streak, updated_at
-           )
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(profile_id) DO UPDATE SET
-             cpu_wins = excluded.cpu_wins,
-             cpu_losses = excluded.cpu_losses,
-             cpu_ring_outs = excluded.cpu_ring_outs,
-             online_wins = excluded.online_wins,
-             online_losses = excluded.online_losses,
-             online_ring_outs = excluded.online_ring_outs,
-             current_streak = excluded.current_streak,
-             best_streak = excluded.best_streak,
-             updated_at = excluded.updated_at`,
-        )
-        .bind(
-          row.id,
-          nextStats.cpuWins,
-          nextStats.cpuLosses,
-          nextStats.cpuRingOuts,
-          nextStats.onlineWins,
-          nextStats.onlineLosses,
-          nextStats.onlineRingOuts,
-          nextStats.currentStreak,
-          nextStats.bestStreak,
-          nowIso,
-        )
-        .run();
+      const nextStats = await recordProfileMatchStat(
+        db,
+        row.id,
+        validation.value,
+        currentProfile.stats,
+      );
 
       const payload: RecordMatchResponse = {
         ok: true,

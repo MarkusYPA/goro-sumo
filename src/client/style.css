@@ -449,6 +449,51 @@ body {
   text-transform: uppercase;
 }
 
+.online-warmup-bar {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem 0.65rem;
+  padding: 0.36rem 0.7rem;
+  border-radius: 14px;
+  background: rgba(15, 9, 5, 0.72);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+}
+
+.warmup-status {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #a7f3d0;
+}
+
+.warmup-code-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.warmup-code-pill {
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.warmup-code-pill strong {
+  color: #fde68a;
+  letter-spacing: 0.14em;
+  margin-left: 0.2rem;
+}
+
+.btn-primary:disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+
 .top-bar {
   width: min(96vw, 660px);
   display: flex;

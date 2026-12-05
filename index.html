@@ -230,27 +230,45 @@
           </span>
         </div>
 
+        <div class="online-warmup-bar hidden" id="online-warmup-bar">
+          <span class="warmup-status" id="warmup-status-text">
+            Waiting for opponent &mdash; warm up in the ring!
+          </span>
+          <div class="warmup-code-group">
+            <span class="warmup-code-pill">
+              RING <strong id="arena-room-code">----</strong>
+            </span>
+            <button
+              type="button"
+              class="btn-secondary btn-compact"
+              id="arena-copy-invite-btn"
+            >
+              Copy Invite Link
+            </button>
+          </div>
+        </div>
+
         <div class="cpu-panel hidden" id="cpu-panel">
           <div class="match-hud" id="match-hud" aria-label="Match scoreboard">
             <div class="score-side score-p1">
               <span class="mawashi-dot p1" id="p1-mawashi-dot" aria-hidden="true"></span>
               <span class="fighter-name" id="p1-fighter-name">YOU</span>
-              <div class="round-pips" id="p1-pips" aria-label="Your round wins"></div>
+              <div class="round-pips" id="p1-pips" aria-label="Player 1 round wins"></div>
             </div>
 
             <div class="round-meta">
               <span class="round-badge" id="round-badge">ROUND 1</span>
-              <span class="format-label">BEST OF 3</span>
+              <span class="format-label" id="format-label">BEST OF 3</span>
             </div>
 
             <div class="score-side score-p2">
-              <div class="round-pips" id="p2-pips" aria-label="CPU round wins"></div>
+              <div class="round-pips" id="p2-pips" aria-label="Opponent round wins"></div>
               <span class="fighter-name" id="cpu-fighter-name">CPU</span>
               <span class="mawashi-dot p2" id="cpu-mawashi-dot" data-difficulty="medium" aria-hidden="true"></span>
             </div>
           </div>
 
-          <div class="difficulty-row">
+          <div class="difficulty-row" id="arena-difficulty-row">
             <span class="difficulty-label">CPU Level:</span>
             <nav
               class="difficulty-bar"
