@@ -6,17 +6,51 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>Sumo Superdash</title>
+    <title>Sumo Superdash — Practice Dojo</title>
     <link rel="stylesheet" href="/src/client/style.css" />
   </head>
   <body>
     <main class="shell">
-      <header class="header">
-        <h1>SUMO SUPERDASH</h1>
-        <p class="subtitle">
-          Drag <strong>center</strong> to charge &middot; <strong>edge</strong> to spin &middot;
-          <strong>Right-click / GRAB</strong> to throw
-        </p>
+      <header class="top-bar">
+        <div class="brand-row">
+          <h1>SUMO SUPERDASH</h1>
+          <span class="mode-pill">Practice Dojo</span>
+          <div class="top-actions">
+            <span class="ko-counter" id="ko-counter" title="Session ring-outs">
+              Ring-Outs: <strong id="ko-count">0</strong>
+            </span>
+            <button
+              type="button"
+              class="btn-help"
+              id="help-toggle"
+              aria-expanded="true"
+              aria-controls="controls-hint"
+              title="Toggle controls guide"
+            >
+              ?
+            </button>
+          </div>
+        </div>
+
+        <nav class="preset-bar" id="preset-bar" aria-label="Practice Dojo presets"></nav>
+
+        <aside class="controls-hint" id="controls-hint" role="note">
+          <span class="hint-text">
+            <strong>Center drag:</strong> charge &middot;
+            <strong>Edge drag:</strong> spin &middot;
+            <strong>Right-click / Space / GRAB:</strong> belt throw &middot;
+            <strong>R:</strong> reset
+          </span>
+          <button
+            type="button"
+            class="btn-dismiss"
+            id="hint-dismiss"
+            aria-label="Dismiss controls hint"
+            title="Dismiss hint"
+          >
+            &times;
+          </button>
+        </aside>
       </header>
 
       <section class="arena-frame">
@@ -24,7 +58,7 @@
           id="dohyo"
           width="600"
           height="600"
-          aria-label="Sumo Superdash playable arena"
+          aria-label="Sumo Superdash Practice Dojo arena"
         ></canvas>
         <div class="ringout-banner" id="ringout-banner" role="status" aria-live="polite"></div>
       </section>
