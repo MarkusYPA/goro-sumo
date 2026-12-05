@@ -132,13 +132,16 @@ export function createImpactFlash(event: CollisionEvent): ImpactFlash {
 function drawStaminaRing(
   ctx: CanvasRenderingContext2D,
   body: Body,
-  staminaCost: number,
+  minStaminaCost: number,
+  maxStaminaCost: number,
   cooldownDuration: number,
+  previewCost: number = 0,
 ): void {
   const ringR = body.radius + 9;
   const startAngle = -Math.PI / 2;
   const onCooldown = body.dashCooldown > 0;
-  const canDash = !onCooldown && !body.outOfRing && body.stamina + 1e-6 >= staminaCost;
+  const requiredCost = previewCost > 0 ? previewCost : minStaminaCost;
+  const canDash = !onCooldown && !body.outOfRing && body.stamina + 1e-6 >= requiredCost;
 
   ctx.save();
   ctx.translate(body.x, body.y);
@@ -164,14 +167,46 @@ function drawStaminaRing(
     ctx.stroke();
   }
 
-  // Cost threshold tick mark
-  const thresholdAngle = startAngle + Math.PI * 2 * staminaCost;
-  ctx.beginPath();
-  ctx.moveTo(Math.cos(thresholdAngle) * (ringR - 3.5), Math.sin(thresholdAngle) * (ringR - 3.5));
-  ctx.lineTo(Math.cos(thresholdAngle) * (ringR + 3.5), Math.sin(thresholdAngle) * (ringR + 3.5));
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.75)";
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
+  // Live stamina spend preview slice while aiming a pull
+  if (previewCost > 0 && !body.outOfRing) {
+    const endFrac = Math.max(body.stamina, previewCost);
+    const startFrac = Math.max(0, body.stamina - previewCost);
+    const affordable = body.stamina + 1e-6 >= previewCost;
+    ctx.beginPath();
+    ctx.arc(
+      0,
+      0,
+      ringR,
+      startAngle + Math.PI * 2 * (affordable ? startFrac : 0),
+      startAngle + Math.PI * 2 * (affordable ? body.stamina : Math.min(endFrac, 1)),
+    );
+    ctx.strokeStyle = affordable
+      ? "rgba(251, 191, 36, 0.92)"
+      : "rgba(239, 68, 68, 0.85)";
+    ctx.lineWidth = 4.8;
+    ctx.lineCap = "butt";
+    ctx.stroke();
+  }
+
+  // Min-dash & full-dash threshold tick marks
+  for (const [cost, alpha] of [
+    [minStaminaCost, 0.78],
+    [maxStaminaCost, 0.45],
+  ] as const) {
+    const thresholdAngle = startAngle + Math.PI * 2 * cost;
+    ctx.beginPath();
+    ctx.moveTo(
+      Math.cos(thresholdAngle) * (ringR - 3.5),
+      Math.sin(thresholdAngle) * (ringR - 3.5),
+    );
+    ctx.lineTo(
+      Math.cos(thresholdAngle) * (ringR + 3.5),
+      Math.sin(thresholdAngle) * (ringR + 3.5),
+    );
+    ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
 
   // Cooldown sweep indicator inside track
   if (onCooldown && cooldownDuration > 0) {
@@ -1011,11 +1046,17 @@ export function renderWorld(
   // Draw stamina ring underneath player body
   const player = world.bodies.find((b) => b.id === options.playerId);
   if (player) {
+    const previewCost =
+      options.aim && options.aim.bodyId === player.id
+        ? options.aim.preview.staminaCost
+        : 0;
     drawStaminaRing(
       ctx,
       player,
+      world.config.minDashStaminaCost,
       world.config.dashStaminaCost,
       world.config.dashCooldownSeconds,
+      previewCost,
     );
 
     if (options.grabbableTargetId && world.grabs.every((g) => g.grabberId !== player.id)) {

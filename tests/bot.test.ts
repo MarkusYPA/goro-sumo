@@ -113,13 +113,13 @@ describe("Physics-driven CPU wrestler AI", () => {
     expect(cpu.vx).toBe(0);
     expect(cpu.vy).toBe(0);
 
-    // Once stamina and cooldown are available, dash consumes exact stamina and sets cooldown
+    // Once stamina and cooldown are available, dash consumes proportional stamina and sets cooldown
     cpu.stamina = 1;
     cpu.dashCooldown = 0;
     const attack = stepBot(world, bot, world.config.fixedDt);
     expect(attack.action).toBe("attack");
     expect(attack.pullResult?.applied).toBe(true);
-    expect(cpu.stamina).toBeCloseTo(1 - world.config.dashStaminaCost, 5);
+    expect(cpu.stamina).toBeCloseTo(1 - attack.pullResult!.staminaCost, 5);
     expect(cpu.dashCooldown).toBeCloseTo(world.config.dashCooldownSeconds, 5);
   });
 

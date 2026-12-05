@@ -2,6 +2,9 @@
 
 Concise guide for AI agents and human contributors working on **Sumo Superdash**. Keep this file short and up to date so new sessions orient cheaply without wasting tokens.
 
+## Restricted Folders
+* **Never read, list, search, or modify anything inside `settings/`.** Treat the `settings/` directory as strictly off-limits in all sessions and tool calls.
+
 ## Workflow Rules (GitHub-Driven, Human-Gated)
 1. **Never work directly on `main`.** Every issue gets a dedicated branch: `feat/issue-<N>-<short-slug>` or `fix/issue-<N>-<short-slug>`.
 2. **Only implement approved issues.** Issues start as `backlog`; only pick up an issue when explicitly asked by the user (typically labeled `ready`).
