@@ -38,6 +38,7 @@ import {
   stepWorld,
   type WorldState,
 } from "../shared/physics";
+import type { UserProfile } from "../shared/profile";
 import { SoundEngine } from "./audio";
 import {
   createFxState,
@@ -50,6 +51,7 @@ import {
   stepFx,
 } from "./fx";
 import { DirectPullController } from "./input";
+import { isTypingInFormField, setupProfileUI } from "./profile";
 import {
   renderWorld,
   syncCanvasSize,
@@ -193,6 +195,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
   const cpuMawashiDot = document.getElementById("cpu-mawashi-dot");
   const p1Pips = document.getElementById("p1-pips");
   const p2Pips = document.getElementById("p2-pips");
+  const p1FighterName = document.getElementById("p1-fighter-name");
   const roundBadge = document.getElementById("round-badge");
 
   const banner = document.getElementById("ringout-banner");
@@ -213,6 +216,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
   let mode: GameMode = "dojo";
   let activePreset: DojoPresetId = "one-dummy";
   let cpuDifficulty: BotDifficulty = loadSavedDifficulty();
+  let activeProfile: UserProfile | null = null;
   let dojoWorld: WorldState = createDojoWorld(activePreset);
   const match: MatchState = createMatchState();
   const cpuBot = createBotState({
@@ -220,6 +224,25 @@ function mountArena(canvas: HTMLCanvasElement): void {
     botId: MATCH_OPPONENT_ID,
     opponentId: MATCH_PLAYER_ID,
   });
+
+  const getPlayerDisplayName = (): string =>
+    activeProfile ? activeProfile.username : "YOU";
+
+  const syncPlayerNameUI = (): void => {
+    const name = getPlayerDisplayName();
+    if (p1FighterName) {
+      p1FighterName.textContent = name.toUpperCase();
+    }
+  };
+
+  setupProfileUI({
+    onProfileChange: (profile) => {
+      activeProfile = profile;
+      syncPlayerNameUI();
+      syncMatchHudUI();
+    },
+  });
+  syncPlayerNameUI();
 
   const sound = new SoundEngine();
   const soundToggle = document.getElementById("sound-toggle");
@@ -344,7 +367,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
         const playerWon = match.matchWinnerId === MATCH_PLAYER_ID;
         matchOverTitle.textContent = playerWon ? "VICTORY!" : "DEFEAT";
         matchOverTitle.classList.toggle("defeat", !playerWon);
-        matchOverScore.textContent = `YOU ${match.scores.p1} – ${match.scores.p2} CPU`;
+        matchOverScore.textContent = `${getPlayerDisplayName().toUpperCase()} ${match.scores.p1} – ${match.scores.p2} CPU`;
       }
     }
   };
@@ -544,6 +567,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
 
   resetBtn?.addEventListener("click", handlePrimaryReset);
   window.addEventListener("keydown", (e) => {
+    if (isTypingInFormField(e.target)) return;
     if (e.key === "r" || e.key === "R") {
       handlePrimaryReset();
     }
@@ -761,6 +785,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
     syncCountdownUI();
     syncGrabButtonUI(grabbableTargetId);
 
+    const playerLabel = getPlayerDisplayName().toUpperCase();
     renderWorld(ctx, activeWorld, transform, {
       playerId: activePlayerId,
       aim: controller.getAimOverlay(),
@@ -770,10 +795,12 @@ function mountArena(canvas: HTMLCanvasElement): void {
       bodyLabels:
         mode === "cpu"
           ? {
-              [MATCH_PLAYER_ID]: "YOU",
+              [MATCH_PLAYER_ID]: playerLabel,
               [MATCH_OPPONENT_ID]: getDifficultyBadge(cpuDifficulty),
             }
-          : undefined,
+          : {
+              [DOJO_PLAYER_ID]: playerLabel,
+            },
       bodyStyles:
         mode === "cpu"
           ? {
