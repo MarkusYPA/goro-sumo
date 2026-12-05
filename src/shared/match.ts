@@ -26,7 +26,7 @@ export interface MatchConfig {
   roundsToWin: number;
   /** Total countdown time in seconds before play begins (divided into 3-2-1). */
   countdownSeconds: number;
-  /** How long the "SUMO!" callout remains active once play starts. */
+  /** How long the "HAKKEYOI!" callout remains active once play starts. */
   goBannerSeconds: number;
   /** Intermission in seconds after a non-final round finishes before next countdown. */
   roundOverSeconds: number;
@@ -67,7 +67,7 @@ export interface MatchState {
   };
   /** Seconds remaining in `countdown` or `round_over`. */
   phaseTimer: number;
-  /** Seconds remaining for the live "SUMO!" callout during `playing`. */
+  /** Seconds remaining for the live "HAKKEYOI!" callout during `playing`. */
   goBannerTimer: number;
   lastRoundResult: RoundResult | null;
   matchWinnerId: string | null;
@@ -212,18 +212,18 @@ export function releaseMatchGrab(match: MatchState, grabberId: string): boolean 
 }
 
 /**
- * Human-readable countdown / go cue for HUD overlays ("3", "2", "1", "SUMO!", or null).
+ * Human-readable countdown / go cue for HUD overlays ("3", "2", "1", "HAKKEYOI!", or null).
  */
 export function getCountdownCue(match: MatchState): string | null {
   if (match.phase === "countdown") {
     const stepDuration = match.config.countdownSeconds / 3;
-    if (stepDuration <= 0) return "SUMO!";
+    if (stepDuration <= 0) return "HAKKEYOI!";
     const remaining = Math.ceil(match.phaseTimer / stepDuration);
     return String(Math.min(3, Math.max(1, remaining)));
   }
 
   if (match.phase === "playing" && match.goBannerTimer > 0) {
-    return "SUMO!";
+    return "HAKKEYOI!";
   }
 
   return null;

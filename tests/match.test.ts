@@ -24,7 +24,7 @@ function advanceSeconds(match: MatchState, seconds: number): void {
 }
 
 describe("Best-of-3 match state machine", () => {
-  it("locks inputs during 3-2-1 countdown and unlocks on SUMO!", () => {
+  it("locks inputs during 3-2-1 countdown and unlocks on HAKKEYOI!", () => {
     const match = createMatchState({
       countdownSeconds: 2.25,
       goBannerSeconds: 0.6,
@@ -55,11 +55,11 @@ describe("Best-of-3 match state machine", () => {
     expect(match.phase).toBe("countdown");
     expect(getCountdownCue(match)).toBe("1");
 
-    // Finish countdown -> enters playing with "SUMO!" banner
+    // Finish countdown -> enters playing with "HAKKEYOI!" banner
     advanceSeconds(match, 0.7);
     expect(match.phase).toBe("playing");
     expect(canAcceptMatchInput(match)).toBe(true);
-    expect(getCountdownCue(match)).toBe("SUMO!");
+    expect(getCountdownCue(match)).toBe("HAKKEYOI!");
 
     // Pull now succeeds
     const pullApplied = applyMatchPull(match, {

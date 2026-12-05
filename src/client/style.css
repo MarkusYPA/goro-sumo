@@ -397,6 +397,7 @@ body {
 }
 
 .countdown-overlay.go {
+  font-size: clamp(2.2rem, 9.2vw, 4.1rem);
   color: #fde047;
   text-shadow:
     0 4px 0 #991b1b,

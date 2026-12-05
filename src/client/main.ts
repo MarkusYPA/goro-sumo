@@ -208,7 +208,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
     }
 
     countdownEl.textContent = cue;
-    countdownEl.classList.toggle("go", cue === "SUMO!");
+    countdownEl.classList.toggle("go", cue === "HAKKEYOI!");
     countdownEl.classList.add("visible");
   };
 

@@ -32,7 +32,7 @@
 
 ### "Straight Into the Ring" UX
 Players land directly in a live ring where they can dash around and warm up while waiting:
-* **Play with a Friend (Private Ring):** Click **Invite Friend** → creates a private ring with a short **4-letter code** (e.g., `MOCHI`, `YOKO`) + one-click **Copy Invite Link** (`https://.../?room=MOCHI`). Your friend opens the link (or enters the code) and drops straight into your ring → `3–2–1–SUMO!`
+* **Play with a Friend (Private Ring):** Click **Invite Friend** → creates a private ring with a short **4-letter code** (e.g., `MOCHI`, `YOKO`) + one-click **Copy Invite Link** (`https://.../?room=MOCHI`). Your friend opens the link (or enters the code) and drops straight into your ring → `3–2–1–HAKKEYOI!`
 * **Quick Match (Random Opponent):** Click **Quick Match** → a lightweight `Matchmaker` Durable Object pairs you into an open public ring (or creates a new one while you warm up). The moment a second player joins, the match starts.
 * **Rematch:** One-click rematch inside the same ring.
 
