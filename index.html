@@ -258,7 +258,7 @@
 
         <div id="profile-guest-view">
           <p class="modal-subtitle">
-            No email needed. Claim a username to save your wrestler and track wins.
+            No email needed. Pick a wrestler name and simple password to save your look and wins.
           </p>
 
           <div class="modal-tabs" role="tablist">
@@ -269,7 +269,7 @@
               id="profile-tab-register"
               aria-selected="true"
             >
-              Claim Username
+              Create Profile
             </button>
             <button
               type="button"
@@ -278,7 +278,7 @@
               id="profile-tab-login"
               aria-selected="false"
             >
-              Sign In (PIN)
+              Sign In
             </button>
           </div>
 
@@ -298,20 +298,20 @@
             </label>
 
             <label class="form-field">
-              <span>4-Digit PIN <small>(optional — for signing in on another device)</small></span>
+              <span>Password <small>(4–32 characters, no special requirements)</small></span>
               <input
                 type="password"
-                id="reg-pin"
-                name="pin"
-                inputmode="numeric"
-                pattern="[0-9]{4}"
-                maxlength="4"
+                id="reg-password"
+                name="password"
+                minlength="4"
+                maxlength="32"
                 autocomplete="new-password"
-                placeholder="Optional 4 digits"
+                placeholder="4–32 characters"
+                required
               />
             </label>
 
-            <button type="submit" class="btn-primary modal-submit">Claim Username</button>
+            <button type="submit" class="btn-primary modal-submit">Create Profile</button>
           </form>
 
           <form class="profile-form hidden" id="profile-login-form" novalidate>
@@ -324,22 +324,21 @@
                 minlength="2"
                 maxlength="16"
                 autocomplete="username"
-                placeholder="Your claimed username"
+                placeholder="Your wrestler name"
                 required
               />
             </label>
 
             <label class="form-field">
-              <span>4-Digit PIN</span>
+              <span>Password</span>
               <input
                 type="password"
-                id="login-pin"
-                name="pin"
-                inputmode="numeric"
-                pattern="[0-9]{4}"
-                maxlength="4"
+                id="login-password"
+                name="password"
+                minlength="4"
+                maxlength="32"
                 autocomplete="current-password"
-                placeholder="4 digits"
+                placeholder="Your password"
                 required
               />
             </label>
@@ -352,7 +351,7 @@
           <div class="profile-summary">
             <span class="profile-signedin-label">Signed in as</span>
             <strong class="profile-signedin-name" id="profile-signedin-name"></strong>
-            <span class="pin-status-badge" id="profile-pin-status">No PIN set yet</span>
+            <span class="pin-status-badge" id="profile-password-status">Password protected</span>
             <div class="profile-stats-grid">
               <div class="stat-box">
                 <strong id="profile-stat-wins">0</strong>
@@ -379,25 +378,24 @@
             </button>
           </div>
 
-          <form class="profile-form" id="profile-pin-form" novalidate>
+          <form class="profile-form" id="profile-password-form" novalidate>
             <label class="form-field">
-              <span>Cross-Device 4-Digit PIN</span>
+              <span>Change Password <small>(4–32 characters)</small></span>
               <input
                 type="password"
-                id="update-pin-input"
-                name="pin"
-                inputmode="numeric"
-                pattern="[0-9]{4}"
-                maxlength="4"
+                id="update-password-input"
+                name="password"
+                minlength="4"
+                maxlength="32"
                 autocomplete="new-password"
-                placeholder="Enter 4 digits"
+                placeholder="Enter new password"
                 required
               />
             </label>
 
             <div class="modal-actions-row">
-              <button type="submit" class="btn-primary" id="profile-pin-submit">
-                Save 4-Digit PIN
+              <button type="submit" class="btn-primary" id="profile-password-submit">
+                Update Password
               </button>
               <button type="button" class="btn-secondary" id="profile-signout-btn">
                 Sign Out

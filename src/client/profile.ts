@@ -1,6 +1,6 @@
 import type { WrestlerCustomization } from "../shared/customization";
 import {
-  validatePin,
+  validatePassword,
   validateUsername,
   type ProfileAuthResponse,
   type ProfileErrorResponse,
@@ -73,22 +73,24 @@ export function setupProfileUI(options: {
   const tabLogin = document.getElementById("profile-tab-login");
   const registerForm = document.getElementById("profile-register-form") as HTMLFormElement | null;
   const loginForm = document.getElementById("profile-login-form") as HTMLFormElement | null;
-  const pinForm = document.getElementById("profile-pin-form") as HTMLFormElement | null;
+  const passwordForm = document.getElementById("profile-password-form") as HTMLFormElement | null;
 
   const regUsernameInput = document.getElementById("reg-username") as HTMLInputElement | null;
-  const regPinInput = document.getElementById("reg-pin") as HTMLInputElement | null;
+  const regPasswordInput = document.getElementById("reg-password") as HTMLInputElement | null;
   const loginUsernameInput = document.getElementById("login-username") as HTMLInputElement | null;
-  const loginPinInput = document.getElementById("login-pin") as HTMLInputElement | null;
-  const updatePinInput = document.getElementById("update-pin-input") as HTMLInputElement | null;
+  const loginPasswordInput = document.getElementById("login-password") as HTMLInputElement | null;
+  const updatePasswordInput = document.getElementById(
+    "update-password-input",
+  ) as HTMLInputElement | null;
 
   const signedInNameEl = document.getElementById("profile-signedin-name");
-  const pinStatusBadge = document.getElementById("profile-pin-status");
+  const passwordStatusBadge = document.getElementById("profile-password-status");
   const statWinsEl = document.getElementById("profile-stat-wins");
   const statLossesEl = document.getElementById("profile-stat-losses");
   const statStreakEl = document.getElementById("profile-stat-streak");
   const statRingOutsEl = document.getElementById("profile-stat-ringouts");
   const statSplitEl = document.getElementById("profile-stat-split");
-  const pinSubmitBtn = document.getElementById("profile-pin-submit");
+  const passwordSubmitBtn = document.getElementById("profile-password-submit");
   const signOutBtn = document.getElementById("profile-signout-btn");
   const feedbackEl = document.getElementById("profile-feedback");
 
@@ -135,14 +137,16 @@ export function setupProfileUI(options: {
 
     if (currentProfile) {
       if (signedInNameEl) signedInNameEl.textContent = currentProfile.username;
-      if (pinStatusBadge) {
-        pinStatusBadge.textContent = currentProfile.hasPin
-          ? "4-digit PIN active"
-          : "No PIN set yet";
-        pinStatusBadge.classList.toggle("has-pin", currentProfile.hasPin);
+      if (passwordStatusBadge) {
+        passwordStatusBadge.textContent = currentProfile.hasPassword
+          ? "Password protected"
+          : "No password set yet";
+        passwordStatusBadge.classList.toggle("has-pin", currentProfile.hasPassword);
       }
-      if (pinSubmitBtn) {
-        pinSubmitBtn.textContent = currentProfile.hasPin ? "Update PIN" : "Save 4-Digit PIN";
+      if (passwordSubmitBtn) {
+        passwordSubmitBtn.textContent = currentProfile.hasPassword
+          ? "Update Password"
+          : "Save Password";
       }
 
       const s = currentProfile.stats;
@@ -216,20 +220,16 @@ export function setupProfileUI(options: {
     e.preventDefault();
     if (busy) return;
 
-    const rawUsername = regUsernameInput?.value ?? "";
-    const rawPin = regPinInput?.value.trim() ?? "";
-
-    const usernameCheck = validateUsername(rawUsername);
+    const usernameCheck = validateUsername(regUsernameInput?.value ?? "");
     if (!usernameCheck.ok) {
       setFeedback(usernameCheck.error, "error");
       return;
     }
-    if (rawPin !== "") {
-      const pinCheck = validatePin(rawPin);
-      if (!pinCheck.ok) {
-        setFeedback(pinCheck.error, "error");
-        return;
-      }
+
+    const passwordCheck = validatePassword(regPasswordInput?.value ?? "");
+    if (!passwordCheck.ok) {
+      setFeedback(passwordCheck.error, "error");
+      return;
     }
 
     busy = true;
@@ -240,7 +240,7 @@ export function setupProfileUI(options: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           username: usernameCheck.username,
-          ...(rawPin ? { pin: rawPin } : {}),
+          password: passwordCheck.password,
           ...(options.getGuestCustomization
             ? { customization: options.getGuestCustomization() }
             : {}),
@@ -249,14 +249,14 @@ export function setupProfileUI(options: {
       const data = await parseJsonSafe<ProfileAuthResponse | ProfileErrorResponse>(res);
       if (!res.ok || !data || !data.ok) {
         setFeedback(
-          (data && !data.ok ? data.error : null) ?? "Could not claim username right now.",
+          (data && !data.ok ? data.error : null) ?? "Could not create profile right now.",
           "error",
         );
         return;
       }
 
       if (regUsernameInput) regUsernameInput.value = "";
-      if (regPinInput) regPinInput.value = "";
+      if (regPasswordInput) regPasswordInput.value = "";
       setSession(data.profile, data.token);
       setFeedback(`Welcome to the dohyo, ${data.profile.username}!`, "ok");
     } catch {
@@ -275,9 +275,9 @@ export function setupProfileUI(options: {
       setFeedback(usernameCheck.error, "error");
       return;
     }
-    const pinCheck = validatePin(loginPinInput?.value ?? "");
-    if (!pinCheck.ok) {
-      setFeedback(pinCheck.error, "error");
+    const passwordCheck = validatePassword(loginPasswordInput?.value ?? "");
+    if (!passwordCheck.ok) {
+      setFeedback(passwordCheck.error, "error");
       return;
     }
 
@@ -289,20 +289,20 @@ export function setupProfileUI(options: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           username: usernameCheck.username,
-          pin: pinCheck.pin,
+          password: passwordCheck.password,
         }),
       });
       const data = await parseJsonSafe<ProfileAuthResponse | ProfileErrorResponse>(res);
       if (!res.ok || !data || !data.ok) {
         setFeedback(
-          (data && !data.ok ? data.error : null) ?? "Invalid username or PIN.",
+          (data && !data.ok ? data.error : null) ?? "Invalid username or password.",
           "error",
         );
         return;
       }
 
       if (loginUsernameInput) loginUsernameInput.value = "";
-      if (loginPinInput) loginPinInput.value = "";
+      if (loginPasswordInput) loginPasswordInput.value = "";
       setSession(data.profile, data.token);
       setFeedback(`Signed in as ${data.profile.username}!`, "ok");
     } catch {
@@ -312,43 +312,43 @@ export function setupProfileUI(options: {
     }
   });
 
-  pinForm?.addEventListener("submit", async (e) => {
+  passwordForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (busy || !currentToken) return;
 
-    const pinCheck = validatePin(updatePinInput?.value ?? "");
-    if (!pinCheck.ok) {
-      setFeedback(pinCheck.error, "error");
+    const passwordCheck = validatePassword(updatePasswordInput?.value ?? "");
+    if (!passwordCheck.ok) {
+      setFeedback(passwordCheck.error, "error");
       return;
     }
 
     busy = true;
     setFeedback(null);
     try {
-      const res = await fetch("/api/profile/pin", {
+      const res = await fetch("/api/profile/password", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${currentToken}`,
         },
-        body: JSON.stringify({ pin: pinCheck.pin }),
+        body: JSON.stringify({ password: passwordCheck.password }),
       });
       const data = await parseJsonSafe<ProfileMeResponse | ProfileErrorResponse>(res);
       if (!res.ok || !data || !data.ok) {
         setFeedback(
-          (data && !data.ok ? data.error : null) ?? "Could not update PIN.",
+          (data && !data.ok ? data.error : null) ?? "Could not update password.",
           "error",
         );
         return;
       }
 
-      if (updatePinInput) updatePinInput.value = "";
+      if (updatePasswordInput) updatePasswordInput.value = "";
       currentProfile = data.profile;
       syncProfileUI();
       options.onProfileChange(currentProfile);
-      setFeedback("4-digit PIN saved! You can now sign in from any device.", "ok");
+      setFeedback("Password saved! You can now sign in from any device.", "ok");
     } catch {
-      setFeedback("Network error while saving PIN.", "error");
+      setFeedback("Network error while saving password.", "error");
     } finally {
       busy = false;
     }

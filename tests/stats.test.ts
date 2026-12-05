@@ -197,6 +197,7 @@ describe("Worker /api/stats/match and /api/leaderboard endpoints", () => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             username: "KotoDash",
+            password: "pass1",
             customization: { mawashiId: "gold" },
           }),
         },
@@ -212,6 +213,7 @@ describe("Worker /api/stats/match and /api/leaderboard endpoints", () => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             username: "MochiBoss",
+            password: "pass2",
             customization: { mawashiId: "emerald" },
           }),
         },
@@ -224,7 +226,7 @@ describe("Worker /api/stats/match and /api/leaderboard endpoints", () => {
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: "ZeroGames" }),
+        body: JSON.stringify({ username: "ZeroGames", password: "pass3" }),
       },
       env,
     );

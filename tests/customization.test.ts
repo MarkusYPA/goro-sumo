@@ -138,6 +138,7 @@ describe("Worker PUT /api/profile/customization", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           username: "RikishiArt",
+          password: "artpassword",
           customization: {
             mawashiId: "emerald",
             topknotId: "oicho",
