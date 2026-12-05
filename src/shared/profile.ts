@@ -1,3 +1,5 @@
+import { sanitizeCustomization, type WrestlerCustomization } from "./customization";
+
 export const USERNAME_MIN_LENGTH = 2;
 export const USERNAME_MAX_LENGTH = 16;
 export const PIN_LENGTH = 4;
@@ -31,7 +33,7 @@ export interface UserProfile {
   id: string;
   username: string;
   hasPin: boolean;
-  customization: Record<string, unknown>;
+  customization: WrestlerCustomization;
   stats: ProfileStats;
   createdAt: string;
 }
@@ -39,6 +41,7 @@ export interface UserProfile {
 export interface RegisterProfileRequest {
   username: string;
   pin?: string;
+  customization?: Partial<WrestlerCustomization>;
 }
 
 export interface LoginProfileRequest {
@@ -135,17 +138,13 @@ export function validatePin(raw: unknown): PinValidationResult {
 }
 
 /**
- * Safely parse a JSON customization string from D1 into a plain object.
+ * Safely parse a JSON customization string from D1 into a validated WrestlerCustomization.
  */
-export function parseCustomizationJson(raw: string | null | undefined): Record<string, unknown> {
-  if (!raw) return {};
+export function parseCustomizationJson(raw: string | null | undefined): WrestlerCustomization {
+  if (!raw) return sanitizeCustomization(null);
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
+    return sanitizeCustomization(JSON.parse(raw));
   } catch {
-    // Fall back to empty defaults on corrupt JSON.
+    return sanitizeCustomization(null);
   }
-  return {};
 }

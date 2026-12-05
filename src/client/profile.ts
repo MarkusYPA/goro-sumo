@@ -1,3 +1,4 @@
+import type { WrestlerCustomization } from "../shared/customization";
 import {
   validatePin,
   validateUsername,
@@ -56,6 +57,7 @@ async function parseJsonSafe<T>(res: Response): Promise<T | null> {
 }
 
 export function setupProfileUI(options: {
+  getGuestCustomization?: () => WrestlerCustomization;
   onProfileChange: (profile: UserProfile | null) => void;
 }): ProfileController {
   const profileBtn = document.getElementById("profile-btn");
@@ -220,6 +222,9 @@ export function setupProfileUI(options: {
         body: JSON.stringify({
           username: usernameCheck.username,
           ...(rawPin ? { pin: rawPin } : {}),
+          ...(options.getGuestCustomization
+            ? { customization: options.getGuestCustomization() }
+            : {}),
         }),
       });
       const data = await parseJsonSafe<ProfileAuthResponse | ProfileErrorResponse>(res);

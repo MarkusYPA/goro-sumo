@@ -53,6 +53,22 @@
             <button
               type="button"
               class="btn-icon"
+              id="customize-btn"
+              aria-label="Customize wrestler"
+              title="Customize wrestler look"
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="13.5" cy="6.5" r="1.2" fill="currentColor" stroke="none"></circle>
+                <circle cx="17.5" cy="10.5" r="1.2" fill="currentColor" stroke="none"></circle>
+                <circle cx="8.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"></circle>
+                <circle cx="6.5" cy="12.5" r="1.2" fill="currentColor" stroke="none"></circle>
+                <path d="M12 2a10 10 0 0 0 0 20c1.4 0 2.2-.9 2.2-2 0-.6-.2-1.1-.6-1.5-.3-.4-.5-.9-.5-1.4 0-1.1.9-2 2-2h2.4A4.5 4.5 0 0 0 22 10.5C22 5.8 17.5 2 12 2Z"></path>
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="btn-icon"
               id="sound-toggle"
               aria-pressed="false"
               aria-label="Mute sound effects"
@@ -93,7 +109,7 @@
         <div class="cpu-panel hidden" id="cpu-panel">
           <div class="match-hud" id="match-hud" aria-label="Match scoreboard">
             <div class="score-side score-p1">
-              <span class="mawashi-dot p1" aria-hidden="true"></span>
+              <span class="mawashi-dot p1" id="p1-mawashi-dot" aria-hidden="true"></span>
               <span class="fighter-name" id="p1-fighter-name">YOU</span>
               <div class="round-pips" id="p1-pips" aria-label="Your round wins"></div>
             </div>
@@ -312,6 +328,9 @@
             <span class="profile-signedin-label">Signed in as</span>
             <strong class="profile-signedin-name" id="profile-signedin-name"></strong>
             <span class="pin-status-badge" id="profile-pin-status">No PIN set yet</span>
+            <button type="button" class="btn-secondary btn-compact" id="profile-customize-btn">
+              Customize Wrestler
+            </button>
           </div>
 
           <form class="profile-form" id="profile-pin-form" novalidate>
@@ -339,6 +358,79 @@
               </button>
             </div>
           </form>
+        </div>
+      </div>
+    </div>
+
+    <div
+      class="modal-backdrop hidden"
+      id="customize-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="customize-modal-title"
+    >
+      <div class="modal-card modal-card-wide">
+        <div class="modal-header">
+          <h2 id="customize-modal-title">Customize Wrestler</h2>
+          <button
+            type="button"
+            class="btn-dismiss"
+            id="customize-close"
+            aria-label="Close customization dialog"
+          >
+            &times;
+          </button>
+        </div>
+
+        <p class="modal-feedback hidden" id="customize-feedback" role="status"></p>
+
+        <div class="customize-showcase">
+          <canvas
+            id="customize-preview"
+            width="112"
+            height="112"
+            aria-label="Live wrestler preview"
+          ></canvas>
+          <div class="customize-meta">
+            <strong class="customize-preview-name" id="customize-preview-name">YOU</strong>
+            <span class="customize-preview-sub">Live Rikishi Preview</span>
+          </div>
+        </div>
+
+        <div class="customize-sections">
+          <div class="customize-group">
+            <span class="customize-group-label">Mawashi Belt</span>
+            <div class="swatch-row" id="custom-mawashi-row"></div>
+          </div>
+
+          <div class="customize-group">
+            <span class="customize-group-label">Body Tone</span>
+            <div class="swatch-row" id="custom-tint-row"></div>
+          </div>
+
+          <div class="customize-group">
+            <span class="customize-group-label">Topknot</span>
+            <div class="pill-row" id="custom-topknot-row"></div>
+          </div>
+
+          <div class="customize-group">
+            <span class="customize-group-label">Hair Color</span>
+            <div class="pill-row" id="custom-hair-row"></div>
+          </div>
+
+          <div class="customize-group">
+            <span class="customize-group-label">Eye Color</span>
+            <div class="pill-row" id="custom-eye-row"></div>
+          </div>
+        </div>
+
+        <div class="modal-actions-row">
+          <button type="button" class="btn-secondary" id="customize-random-btn">
+            Randomize
+          </button>
+          <button type="button" class="btn-primary" id="customize-save-btn">
+            Save Look
+          </button>
         </div>
       </div>
     </div>

@@ -48,8 +48,8 @@ function createInMemoryProfileDb(): D1Database {
       },
       run: async () => {
         if (normalized.startsWith("INSERT INTO profiles")) {
-          const [id, username, usernameLower, tokenHash, pinHash, createdAt] =
-            params as [string, string, string, string, string | null, string, string];
+          const [id, username, usernameLower, tokenHash, pinHash, customizationJson, createdAt] =
+            params as [string, string, string, string, string | null, string, string, string];
           for (const existing of rows.values()) {
             if (existing.username_lower === usernameLower) {
               throw new Error("UNIQUE constraint failed: profiles.username_lower");
@@ -61,7 +61,7 @@ function createInMemoryProfileDb(): D1Database {
             username_lower: usernameLower,
             session_token_hash: tokenHash,
             pin_hash: pinHash,
-            customization_json: "{}",
+            customization_json: customizationJson,
             created_at: createdAt,
             cpu_wins: 0,
             cpu_losses: 0,

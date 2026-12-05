@@ -967,6 +967,143 @@ body {
   flex: 1;
 }
 
+.btn-compact {
+  min-height: 32px;
+  padding: 0.3rem 0.85rem;
+  font-size: 0.76rem;
+  margin-top: 0.25rem;
+}
+
+.modal-card-wide {
+  width: min(100%, 440px);
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+
+.customize-showcase {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(255, 243, 214, 0.14);
+}
+
+#customize-preview {
+  width: 112px;
+  height: 112px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.customize-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  min-width: 0;
+}
+
+.customize-preview-name {
+  font-size: 1.15rem;
+  color: #fff3d6;
+  letter-spacing: 0.04em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.customize-preview-sub {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.customize-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 0.62rem;
+}
+
+.customize-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+}
+
+.customize-group-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+}
+
+.color-swatch {
+  appearance: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 243, 214, 0.32);
+  cursor: pointer;
+  transition: transform 100ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.color-swatch:hover {
+  transform: scale(1.08);
+}
+
+.color-swatch.active {
+  border-color: #fffbeb;
+  box-shadow: 0 0 0 2.5px #fbbf24;
+  transform: scale(1.1);
+}
+
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.34rem;
+}
+
+.option-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 243, 214, 0.22);
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.option-pill:hover {
+  background: rgba(255, 243, 214, 0.12);
+  color: #fff3d6;
+}
+
+.option-pill.active {
+  background: rgba(251, 191, 36, 0.22);
+  border-color: rgba(251, 191, 36, 0.75);
+  color: #fffbeb;
+}
+
+.pill-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+}
+
 @media (max-width: 520px) {
   .shell {
     padding: 0.45rem 0.5rem;
