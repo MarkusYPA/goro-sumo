@@ -52,7 +52,7 @@ function addRoundedRectPath(
 
 /**
  * Draw a single detailed straight woven rice-straw bale (tawara) centered at (cx, cy),
- * oriented along `angle` radians.
+ * oriented along `angle` radians, with flat-cut ends and matte natural straw texture.
  */
 function drawStraightStrawBale(
   ctx: CanvasRenderingContext2D,
@@ -65,38 +65,40 @@ function drawStraightStrawBale(
 ): void {
   const halfLen = length / 2;
   const halfThick = thickness / 2;
-  const endR = Math.min(halfThick * 0.85, halfLen * 0.45);
 
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(angle);
 
-  // Ground contact shadow
-  ctx.save();
-  ctx.translate(1.2, 2.2);
-  addRoundedRectPath(ctx, -halfLen, -halfThick, length, thickness, endR);
-  ctx.fillStyle = "rgba(38, 21, 8, 0.32)";
-  ctx.fill();
-  ctx.restore();
+  // Subtle grounded shadow underneath the half-buried bale
+  ctx.fillStyle = "rgba(38, 21, 8, 0.24)";
+  ctx.fillRect(-halfLen + 1, -halfThick + 1.8, length, thickness);
 
-  // Cylindrical woven straw gradient across thickness
+  // Even, matte natural dried-straw body (gentle symmetrical edge darkening only)
   const grad = ctx.createLinearGradient(0, -halfThick, 0, halfThick);
-  grad.addColorStop(0, "#9b6d24");
-  grad.addColorStop(0.28, "#e9cc7c");
-  grad.addColorStop(0.55, "#d29f42");
-  grad.addColorStop(0.85, "#a67427");
-  grad.addColorStop(1, "#7c5218");
+  grad.addColorStop(0, "#b98b39");
+  grad.addColorStop(0.22, "#cea04c");
+  grad.addColorStop(0.78, "#c89a47");
+  grad.addColorStop(1, "#ad7e30");
 
-  addRoundedRectPath(ctx, -halfLen, -halfThick, length, thickness, endR);
   ctx.fillStyle = grad;
-  ctx.fill();
+  ctx.fillRect(-halfLen, -halfThick, length, thickness);
 
-  // Longitudinal rice-straw fiber strands inside bale
-  ctx.save();
-  ctx.clip();
-  ctx.lineWidth = 0.85;
-  ctx.strokeStyle = "rgba(116, 74, 18, 0.34)";
-  for (const offsetFrac of [-0.55, -0.18, 0.2, 0.56]) {
+  // Fine longitudinal rice-straw fibers
+  ctx.lineWidth = 0.8;
+  ctx.strokeStyle = "rgba(104, 68, 18, 0.3)";
+  for (const offsetFrac of [-0.56, -0.2, 0.18, 0.54]) {
+    const y = offsetFrac * halfThick;
+    ctx.beginPath();
+    ctx.moveTo(-halfLen + 1, y);
+    ctx.lineTo(halfLen - 1, y);
+    ctx.stroke();
+  }
+
+  // Subtle alternating pale straw strands for dry woven texture
+  ctx.strokeStyle = "rgba(232, 206, 146, 0.22)";
+  ctx.lineWidth = 0.7;
+  for (const offsetFrac of [-0.38, 0.0, 0.36]) {
     const y = offsetFrac * halfThick;
     ctx.beginPath();
     ctx.moveTo(-halfLen + 2, y);
@@ -104,44 +106,29 @@ function drawStraightStrawBale(
     ctx.stroke();
   }
 
-  // Sunlit straw highlight ridge
-  ctx.strokeStyle = "rgba(255, 245, 205, 0.42)";
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  ctx.moveTo(-halfLen + 3, -halfThick * 0.32);
-  ctx.lineTo(halfLen - 3, -halfThick * 0.32);
-  ctx.stroke();
+  // Crisp square-cut bale border & flush end seams
+  ctx.strokeStyle = "#6c4716";
+  ctx.lineWidth = 1.15;
+  ctx.strokeRect(-halfLen, -halfThick, length, thickness);
 
-  // Dark cinched end seams
-  ctx.fillStyle = "rgba(68, 40, 12, 0.35)";
-  ctx.fillRect(-halfLen, -halfThick, 2.2, thickness);
-  ctx.fillRect(halfLen - 2.2, -halfThick, 2.2, thickness);
-  ctx.restore();
-
-  // Crisp bale outline
-  addRoundedRectPath(ctx, -halfLen, -halfThick, length, thickness, endR);
-  ctx.strokeStyle = "#6c4614";
-  ctx.lineWidth = 1.25;
-  ctx.stroke();
-
-  // Braided hemp binding ropes (nawa) wrapping around the bale
+  // Braided hemp binding ropes (nawa) wrapping neatly around the bale
   for (let i = 0; i < tieCount; i++) {
     const frac = (i + 1) / (tieCount + 1);
     const x = -halfLen + length * frac;
 
     ctx.beginPath();
-    ctx.moveTo(x - 0.8, -halfThick - 0.4);
-    ctx.lineTo(x + 0.8, halfThick + 0.4);
-    ctx.strokeStyle = "#4d2f0c";
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = "round";
+    ctx.moveTo(x, -halfThick - 0.3);
+    ctx.lineTo(x, halfThick + 0.3);
+    ctx.strokeStyle = "#543510";
+    ctx.lineWidth = 2.3;
+    ctx.lineCap = "butt";
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.moveTo(x - 0.5, -halfThick + 0.3);
-    ctx.lineTo(x + 0.5, halfThick - 0.3);
-    ctx.strokeStyle = "#8a5a1e";
-    ctx.lineWidth = 1.1;
+    ctx.moveTo(x, -halfThick + 0.4);
+    ctx.lineTo(x, halfThick - 0.4);
+    ctx.strokeStyle = "#8c5f24";
+    ctx.lineWidth = 0.9;
     ctx.stroke();
   }
 
@@ -149,8 +136,8 @@ function drawStraightStrawBale(
 }
 
 /**
- * Draw a single curved rice-straw bale along a circular arc of radius `r`.
- * Used for the 16 ring bales (shobu-dawara) and 4 cardinal tokudawara.
+ * Draw a single curved rice-straw bale along a circular arc of radius `r` with
+ * flat radial-cut ends so consecutive bales fit together cleanly.
  */
 function drawCurvedStrawBale(
   ctx: CanvasRenderingContext2D,
@@ -160,56 +147,71 @@ function drawCurvedStrawBale(
   thickness: number,
   isTokudawara: boolean,
 ): void {
-  const gap = 0.011;
-  const a0 = startAngle + gap;
-  const a1 = endAngle - gap;
+  const a0 = startAngle;
+  const a1 = endAngle;
   const rInner = r - thickness / 2;
   const rOuter = r + thickness / 2;
 
   ctx.save();
+  ctx.lineCap = "butt";
 
-  // Subtle drop shadow onto clay sand
+  // Subtle grounded shadow on clay sand
   ctx.save();
-  ctx.translate(1.3, 2.1);
+  ctx.translate(1.1, 1.8);
   ctx.beginPath();
   ctx.arc(0, 0, r, a0, a1);
-  ctx.strokeStyle = "rgba(38, 21, 8, 0.3)";
-  ctx.lineWidth = thickness + 1;
-  ctx.lineCap = "round";
+  ctx.strokeStyle = "rgba(38, 21, 8, 0.22)";
+  ctx.lineWidth = thickness + 0.8;
   ctx.stroke();
   ctx.restore();
 
-  // Outer darker shaded base
+  // Crisp outer/inner bale borders
   ctx.beginPath();
   ctx.arc(0, 0, r, a0, a1);
-  ctx.strokeStyle = "#7a5016";
-  ctx.lineWidth = thickness + 1.6;
-  ctx.lineCap = "round";
+  ctx.strokeStyle = "#6c4716";
+  ctx.lineWidth = thickness + 1.8;
   ctx.stroke();
 
-  // Mid golden straw body
+  // Even, matte golden rice-straw body (gentle symmetrical darkening at edges)
   ctx.beginPath();
   ctx.arc(0, 0, r, a0, a1);
-  ctx.strokeStyle = isTokudawara ? "#d9a745" : "#cfa042";
-  ctx.lineWidth = thickness - 0.8;
-  ctx.lineCap = "round";
+  ctx.strokeStyle = "#b98a38";
+  ctx.lineWidth = thickness;
   ctx.stroke();
 
-  // Upper sunlit straw ridge
   ctx.beginPath();
-  ctx.arc(0, 0, r - thickness * 0.14, a0 + 0.008, a1 - 0.008);
-  ctx.strokeStyle = isTokudawara ? "#f3da91" : "#ebd082";
-  ctx.lineWidth = thickness * 0.36;
-  ctx.lineCap = "round";
+  ctx.arc(0, 0, r, a0, a1);
+  ctx.strokeStyle = isTokudawara ? "#cfa14d" : "#cca04b";
+  ctx.lineWidth = thickness * 0.72;
   ctx.stroke();
 
-  // Fine concentric straw fiber lines along the curved bale
-  ctx.lineCap = "butt";
-  ctx.strokeStyle = "rgba(116, 74, 18, 0.34)";
-  ctx.lineWidth = 0.85;
-  for (const offset of [-0.28, 0.04, 0.32]) {
+  // Fine concentric straw fiber lines along the bale
+  ctx.strokeStyle = "rgba(104, 68, 18, 0.3)";
+  ctx.lineWidth = 0.8;
+  for (const offset of [-0.3, 0.02, 0.32]) {
     ctx.beginPath();
-    ctx.arc(0, 0, r + thickness * offset, a0 + 0.004, a1 - 0.004);
+    ctx.arc(0, 0, r + thickness * offset, a0, a1);
+    ctx.stroke();
+  }
+
+  // Subtle pale dry-straw texture strands
+  ctx.strokeStyle = "rgba(232, 206, 146, 0.2)";
+  ctx.lineWidth = 0.7;
+  for (const offset of [-0.15, 0.17]) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r + thickness * offset, a0, a1);
+    ctx.stroke();
+  }
+
+  // Clean flat radial-cut end seams so adjacent bales meet crisply
+  ctx.strokeStyle = "#5c3b12";
+  ctx.lineWidth = 1.3;
+  for (const endA of [a0, a1]) {
+    const cosA = Math.cos(endA);
+    const sinA = Math.sin(endA);
+    ctx.beginPath();
+    ctx.moveTo(cosA * (rInner - 0.5), sinA * (rInner - 0.5));
+    ctx.lineTo(cosA * (rOuter + 0.5), sinA * (rOuter + 0.5));
     ctx.stroke();
   }
 
@@ -222,18 +224,17 @@ function drawCurvedStrawBale(
     const sinA = Math.sin(a);
 
     ctx.beginPath();
-    ctx.moveTo(cosA * (rInner - 0.4), sinA * (rInner - 0.4));
-    ctx.lineTo(cosA * (rOuter + 0.4), sinA * (rOuter + 0.4));
-    ctx.strokeStyle = "#4d2f0c";
-    ctx.lineWidth = 2.7;
-    ctx.lineCap = "round";
+    ctx.moveTo(cosA * (rInner - 0.3), sinA * (rInner - 0.3));
+    ctx.lineTo(cosA * (rOuter + 0.3), sinA * (rOuter + 0.3));
+    ctx.strokeStyle = "#543510";
+    ctx.lineWidth = 2.4;
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.moveTo(cosA * (rInner + 0.6), sinA * (rInner + 0.6));
-    ctx.lineTo(cosA * (rOuter - 0.6), sinA * (rOuter - 0.6));
-    ctx.strokeStyle = "#916122";
-    ctx.lineWidth = 1.1;
+    ctx.moveTo(cosA * (rInner + 0.5), sinA * (rInner + 0.5));
+    ctx.lineTo(cosA * (rOuter - 0.5), sinA * (rOuter - 0.5));
+    ctx.strokeStyle = "#8c5f24";
+    ctx.lineWidth = 0.95;
     ctx.stroke();
   }
 
@@ -429,7 +430,8 @@ function drawClayMound(ctx: CanvasRenderingContext2D): void {
 function drawOuterSquareTawara(ctx: CanvasRenderingContext2D): void {
   const edgeSpan = (OUTER_BALE_LINE - CORNER_CHAMFER) * 2;
   const balesPerSide = DOHYO_LAYOUT.edgeBalesPerSide;
-  const baleLen = edgeSpan / balesPerSide - 1.4;
+  // Fit consecutive flat-cut bales tightly flush end-to-end
+  const baleLen = edgeSpan / balesPerSide;
   const baleThickness = 11;
 
   // Four straight sides (N, E, S, W via 90-degree rotations)
@@ -446,9 +448,9 @@ function drawOuterSquareTawara(ctx: CanvasRenderingContext2D): void {
     ctx.restore();
   }
 
-  // Four oblique 45-degree corner tawara (sumi-dawara)
+  // Four oblique 45-degree corner tawara (sumi-dawara) joining neatly into the edges
   const cornerCenter = OUTER_BALE_LINE - CORNER_CHAMFER / 2;
-  const cornerLen = Math.hypot(CORNER_CHAMFER, CORNER_CHAMFER) - 1.5;
+  const cornerLen = Math.hypot(CORNER_CHAMFER, CORNER_CHAMFER) + 1.5;
   const cornerConfigs: ReadonlyArray<{ x: number; y: number; angle: number }> = [
     { x: -cornerCenter, y: -cornerCenter, angle: -Math.PI / 4 }, // NW
     { x: cornerCenter, y: -cornerCenter, angle: Math.PI / 4 }, // NE
@@ -539,8 +541,8 @@ function drawInnerRingAndBales(
     drawCurvedStrawBale(
       ctx,
       ringRadius + 6.5,
-      mid - arcStep * 0.48,
-      mid + arcStep * 0.48,
+      mid - arcStep / 2,
+      mid + arcStep / 2,
       ringBaleThickness + 0.8,
       true,
     );
