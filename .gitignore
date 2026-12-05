@@ -9,7 +9,6 @@ dist/
 .wrangler/
 .dev.vars
 .dev.vars.*
-worker-configuration.d.ts
 
 # Logs & temp
 *.log

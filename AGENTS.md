@@ -29,8 +29,8 @@ Concise guide for AI agents and human contributors working on **Sumo Superdash**
 * Let deterministic checks (`tsc`, Vitest, CI) validate code rather than extra reasoning turns.
 
 ## Useful Commands
-*(Populated in Phase 0 once `package.json` is scaffolded)*
-- `npm run dev` — Local Vite + Worker dev server
-- `npm test` — Run Vitest unit tests
-- `npm run typecheck` — TypeScript check
-- `npm run build` — Production build
+- `npm run dev` — Local Vite + Cloudflare Worker dev server
+- `npm test` — Run Vitest unit tests (`npm run test:watch` for watch mode)
+- `npm run typecheck` — TypeScript check (`tsc --noEmit`)
+- `npm run build` — Production Vite + Worker build
+- `npm run cf-typegen` — Regenerate `worker-configuration.d.ts` after changing `wrangler.jsonc`
