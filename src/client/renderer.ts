@@ -259,24 +259,24 @@ function drawWrestlerBody(
   const eyeColor = style?.eyeColor ?? "#231b17";
 
   for (const side of [-1, 1]) {
-    const ex = r * 0.44;
-    const ey = side * r * 0.23;
+    const ex = r * 0.49;
+    const ey = side * r * 0.24;
 
     // Subtle white sclera ring so eyes read clearly against all skin tones
     ctx.beginPath();
-    ctx.arc(ex, ey, 4.3, 0, Math.PI * 2);
+    ctx.arc(ex, ey, 4.2, 0, Math.PI * 2);
     ctx.fillStyle = "#faf6f0";
     ctx.fill();
 
     // Colored iris
     ctx.beginPath();
-    ctx.arc(ex + 0.4, ey, 3.1, 0, Math.PI * 2);
+    ctx.arc(ex + 0.4, ey, 3.0, 0, Math.PI * 2);
     ctx.fillStyle = eyeColor;
     ctx.fill();
 
     // Dark pupil
     ctx.beginPath();
-    ctx.arc(ex + 0.7, ey, 1.45, 0, Math.PI * 2);
+    ctx.arc(ex + 0.7, ey, 1.4, 0, Math.PI * 2);
     ctx.fillStyle = "#14100e";
     ctx.fill();
 
@@ -287,15 +287,15 @@ function drawWrestlerBody(
     ctx.fill();
   }
 
-  // Determined brows matching natural hair color
+  // Determined brows sitting cleanly on the forehead ridge above/behind the eyes
   ctx.strokeStyle = hairColor;
   ctx.lineWidth = 2.2;
   ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.moveTo(r * 0.31, -r * 0.36);
-  ctx.lineTo(r * 0.55, -r * 0.17);
-  ctx.moveTo(r * 0.31, r * 0.36);
-  ctx.lineTo(r * 0.55, r * 0.17);
+  ctx.moveTo(r * 0.27, -r * 0.37);
+  ctx.lineTo(r * 0.35, -r * 0.12);
+  ctx.moveTo(r * 0.27, r * 0.37);
+  ctx.lineTo(r * 0.35, r * 0.12);
   ctx.stroke();
 
   // Topknot style
