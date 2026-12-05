@@ -307,6 +307,13 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.header-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.btn-icon,
 .btn-help {
   appearance: none;
   width: 26px;
@@ -321,11 +328,18 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background 120ms ease;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
+.btn-icon:hover,
 .btn-help:hover {
   background: rgba(255, 243, 214, 0.2);
+}
+
+.btn-icon.muted {
+  color: var(--text-muted);
+  border-color: rgba(255, 243, 214, 0.16);
+  background: rgba(0, 0, 0, 0.26);
 }
 
 .preset-bar {
