@@ -9,28 +9,33 @@ import {
   sanitizeCustomization,
   type WrestlerCustomization,
 } from "../shared/customization";
-import type { ProfileErrorResponse, ProfileMeResponse } from "../shared/profile";
+import {
+  validateUsername,
+  type ProfileErrorResponse,
+  type ProfileMeResponse,
+} from "../shared/profile";
+import { generateShikona } from "../shared/shikona";
 import { drawWrestlerPreview } from "./renderer";
 
-const CUSTOMIZATION_STORAGE_KEY = "sumo-superdash:customization";
+export const CUSTOMIZATION_STORAGE_KEY = "sumo-superdash:customization";
+export const GUEST_NAME_STORAGE_KEY = "sumo-superdash:guest-name";
 
 export interface CustomizeController {
   getCustomization: () => WrestlerCustomization;
+  getGuestName: () => string;
   applyFromProfile: (customization: WrestlerCustomization) => void;
   openModal: () => void;
   closeModal: () => void;
 }
 
-export function loadLocalCustomization(): WrestlerCustomization {
-  try {
-    const raw = window.localStorage.getItem(CUSTOMIZATION_STORAGE_KEY);
-    if (raw) {
-      return sanitizeCustomization(JSON.parse(raw));
-    }
-  } catch {
-    // Ignore storage failures.
-  }
-  return sanitizeCustomization(null);
+function customizationsEqual(a: WrestlerCustomization, b: WrestlerCustomization): boolean {
+  return (
+    a.mawashiId === b.mawashiId &&
+    a.bodyTintId === b.bodyTintId &&
+    a.topknotId === b.topknotId &&
+    a.hairColorId === b.hairColorId &&
+    a.eyeColorId === b.eyeColorId
+  );
 }
 
 function saveLocalCustomization(customization: WrestlerCustomization): void {
@@ -44,12 +49,61 @@ function saveLocalCustomization(customization: WrestlerCustomization): void {
   }
 }
 
+export function saveGuestName(name: string): void {
+  try {
+    window.localStorage.setItem(GUEST_NAME_STORAGE_KEY, name);
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+/**
+ * Load saved local customization, or generate and persist a fresh randomized look
+ * for first-time guests so two guest players don't share an identical default look.
+ */
+export function loadLocalCustomization(
+  rng: () => number = Math.random,
+): WrestlerCustomization {
+  try {
+    const raw = window.localStorage.getItem(CUSTOMIZATION_STORAGE_KEY);
+    if (raw) {
+      return sanitizeCustomization(JSON.parse(raw));
+    }
+  } catch {
+    // Ignore storage failures.
+  }
+  const fresh = randomizeCustomization(rng);
+  saveLocalCustomization(fresh);
+  return fresh;
+}
+
+/**
+ * Load saved guest shikona, or generate and persist a random sumo shikona on first visit.
+ */
+export function loadGuestName(rng: () => number = Math.random): string {
+  try {
+    const raw = window.localStorage.getItem(GUEST_NAME_STORAGE_KEY);
+    if (raw) {
+      const check = validateUsername(raw);
+      if (check.ok) return check.username;
+    }
+  } catch {
+    // Ignore storage failures.
+  }
+  const fresh = generateShikona(rng);
+  saveGuestName(fresh);
+  return fresh;
+}
+
 export function setupCustomizeUI(options: {
   getToken: () => string | null;
   getDisplayName: () => string;
+  isSignedIn: () => boolean;
   onChange: (customization: WrestlerCustomization) => void;
+  onGuestNameChange: (guestName: string) => void;
 }): CustomizeController {
   const openBtn = document.getElementById("customize-btn");
+  const homeCustomizeLink = document.getElementById("home-customize-link");
   const profileOpenBtn = document.getElementById("profile-customize-btn");
   const modal = document.getElementById("customize-modal");
   const closeBtn = document.getElementById("customize-close");
@@ -57,6 +111,11 @@ export function setupCustomizeUI(options: {
     "customize-preview",
   ) as HTMLCanvasElement | null;
   const previewNameEl = document.getElementById("customize-preview-name");
+  const guestNameEditor = document.getElementById("guest-name-editor");
+  const guestNameInput = document.getElementById(
+    "guest-name-input",
+  ) as HTMLInputElement | null;
+  const guestNameRandomBtn = document.getElementById("guest-name-random-btn");
   const feedbackEl = document.getElementById("customize-feedback");
 
   const mawashiRow = document.getElementById("custom-mawashi-row");
@@ -70,6 +129,8 @@ export function setupCustomizeUI(options: {
 
   let saved: WrestlerCustomization = loadLocalCustomization();
   let draft: WrestlerCustomization = { ...saved };
+  let savedGuestName: string = loadGuestName();
+  let draftGuestName: string = savedGuestName;
   let isOpen = false;
   let saving = false;
   let previewAngle = -0.3;
@@ -124,7 +185,19 @@ export function setupCustomizeUI(options: {
       btn.setAttribute("aria-pressed", String(active));
     }
 
-    if (previewNameEl) previewNameEl.textContent = options.getDisplayName();
+    const signedIn = options.isSignedIn();
+    previewNameEl?.classList.toggle("hidden", !signedIn);
+    guestNameEditor?.classList.toggle("hidden", signedIn);
+
+    if (signedIn) {
+      if (previewNameEl) previewNameEl.textContent = options.getDisplayName();
+    } else if (guestNameInput && document.activeElement !== guestNameInput) {
+      guestNameInput.value = draftGuestName;
+    }
+
+    if (saveBtn) {
+      saveBtn.textContent = signedIn ? "Save Look" : "Save";
+    }
   };
 
   const applyDraft = (next: WrestlerCustomization): void => {
@@ -239,7 +312,9 @@ export function setupCustomizeUI(options: {
     if (!modal) return;
     isOpen = true;
     draft = { ...saved };
+    draftGuestName = savedGuestName;
     setFeedback(null);
+    if (guestNameInput) guestNameInput.value = draftGuestName;
     syncSelectionUI();
     modal.classList.remove("hidden");
     lastPreviewTime = 0;
@@ -254,10 +329,13 @@ export function setupCustomizeUI(options: {
     modal?.classList.add("hidden");
     setFeedback(null);
     draft = { ...saved };
+    draftGuestName = savedGuestName;
     options.onChange(saved);
+    options.onGuestNameChange(savedGuestName);
   };
 
   openBtn?.addEventListener("click", openModal);
+  homeCustomizeLink?.addEventListener("click", openModal);
   profileOpenBtn?.addEventListener("click", () => {
     document.getElementById("profile-modal")?.classList.add("hidden");
     openModal();
@@ -272,8 +350,33 @@ export function setupCustomizeUI(options: {
     }
   });
 
+  guestNameInput?.addEventListener("input", () => {
+    draftGuestName = guestNameInput.value;
+    setFeedback(null);
+  });
+
+  guestNameInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      saveBtn?.click();
+    }
+  });
+
+  guestNameRandomBtn?.addEventListener("click", () => {
+    draftGuestName = generateShikona(Math.random, { avoid: draftGuestName });
+    if (guestNameInput) {
+      guestNameInput.value = draftGuestName;
+    }
+    options.onGuestNameChange(draftGuestName);
+    setFeedback(null);
+  });
+
   randomBtn?.addEventListener("click", () => {
-    applyDraft(randomizeCustomization());
+    let next = randomizeCustomization();
+    if (customizationsEqual(next, draft)) {
+      next = randomizeCustomization();
+    }
+    applyDraft(next);
     setFeedback(null);
   });
 
@@ -282,6 +385,22 @@ export function setupCustomizeUI(options: {
     saving = true;
     setFeedback(null);
 
+    const signedIn = options.isSignedIn();
+    if (!signedIn) {
+      const check = validateUsername(guestNameInput ? guestNameInput.value : draftGuestName);
+      if (!check.ok) {
+        saving = false;
+        setFeedback(check.error, "error");
+        guestNameInput?.focus();
+        return;
+      }
+      savedGuestName = check.username;
+      draftGuestName = savedGuestName;
+      if (guestNameInput) guestNameInput.value = savedGuestName;
+      saveGuestName(savedGuestName);
+      options.onGuestNameChange(savedGuestName);
+    }
+
     saved = { ...draft };
     saveLocalCustomization(saved);
     options.onChange(saved);
@@ -289,7 +408,7 @@ export function setupCustomizeUI(options: {
     const token = options.getToken();
     if (!token) {
       saving = false;
-      setFeedback("Saved locally! Claim a username anytime to sync across devices.", "ok");
+      setFeedback("Saved locally! Create a profile anytime to sync across devices.", "ok");
       return;
     }
 
@@ -330,9 +449,11 @@ export function setupCustomizeUI(options: {
 
   syncSelectionUI();
   options.onChange(saved);
+  options.onGuestNameChange(savedGuestName);
 
   return {
     getCustomization: () => saved,
+    getGuestName: () => savedGuestName,
     applyFromProfile: (fromProfile) => {
       saved = sanitizeCustomization(fromProfile);
       draft = { ...saved };

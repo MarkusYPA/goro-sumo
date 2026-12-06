@@ -43,7 +43,7 @@ import type { AllocateRoomResult, MultiplayerErrorResponse } from "../shared/mat
 import { normalizeRoomCode } from "../shared/protocol";
 import type { UserProfile } from "../shared/profile";
 import { SoundEngine } from "./audio";
-import { loadLocalCustomization, setupCustomizeUI } from "./customize";
+import { loadGuestName, loadLocalCustomization, setupCustomizeUI } from "./customize";
 import {
   createFxState,
   resetFxState,
@@ -205,6 +205,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
     "home-wrestler-preview",
   ) as HTMLCanvasElement | null;
   const homeProfileName = document.getElementById("home-profile-name");
+  const homeCustomizeLink = document.getElementById("home-customize-link");
   const homeSignInBtn = document.getElementById("home-signin-btn");
   const homeProfileBtn = document.getElementById("profile-btn");
   const homeSignOutBtn = document.getElementById("home-signout-btn");
@@ -266,6 +267,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
   let activePreset: DojoPresetId = "one-dummy";
   let cpuDifficulty: BotDifficulty = loadSavedDifficulty();
   let activeProfile: UserProfile | null = null;
+  let guestName: string = loadGuestName();
   let activeCustomization: WrestlerCustomization = loadLocalCustomization();
   let playerWrestlerStyle: WrestlerStyle = resolveWrestlerVisuals(activeCustomization);
   let homePreviewAngle = -0.35;
@@ -281,13 +283,14 @@ function mountArena(canvas: HTMLCanvasElement): void {
   });
 
   const getPlayerDisplayName = (): string =>
-    activeProfile ? activeProfile.username : "YOU";
+    activeProfile ? activeProfile.username : guestName;
 
   const syncHomeProfileCard = (): void => {
     const signedIn = activeProfile !== null;
     if (homeProfileName) {
-      homeProfileName.textContent = activeProfile ? activeProfile.username : "Guest";
+      homeProfileName.textContent = activeProfile ? activeProfile.username : guestName;
     }
+    homeCustomizeLink?.classList.toggle("hidden", signedIn);
     homeSignInBtn?.classList.toggle("hidden", signedIn);
     homeProfileBtn?.classList.toggle("hidden", !signedIn);
     homeSignOutBtn?.classList.toggle("hidden", !signedIn);
@@ -314,15 +317,21 @@ function mountArena(canvas: HTMLCanvasElement): void {
   const customizeController = setupCustomizeUI({
     getToken: () => profileController?.getToken() ?? null,
     getDisplayName: getPlayerDisplayName,
+    isSignedIn: () => activeProfile !== null,
     onChange: (next) => {
       activeCustomization = next;
       playerWrestlerStyle = resolveWrestlerVisuals(next);
+      syncPlayerNameUI();
+    },
+    onGuestNameChange: (nextName) => {
+      guestName = nextName;
       syncPlayerNameUI();
     },
   });
 
   profileController = setupProfileUI({
     getGuestCustomization: () => customizeController.getCustomization(),
+    getGuestName: () => customizeController.getGuestName(),
     onProfileChange: (profile) => {
       activeProfile = profile;
       if (profile) {
@@ -881,7 +890,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
 
     const client = new MultiplayerClient({
       roomCode: code,
-      displayName: activeProfile ? activeProfile.username : "Guest",
+      displayName: getPlayerDisplayName(),
       customization: activeCustomization,
       token: profileController?.getToken() ?? null,
       onWelcome: () => {
