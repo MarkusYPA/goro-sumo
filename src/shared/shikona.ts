@@ -87,7 +87,7 @@ function pickFrom<T>(items: readonly T[], rng: () => number): T {
 }
 
 /**
- * Generate a sumo shikona (6–12 characters, always valid as a Sumo Superdash display name).
+ * Generate a sumo shikona (6–12 characters, always valid as a Goro Sumo display name).
  * Pass `avoid` (e.g. current name) when re-rolling so the player always gets a fresh name.
  */
 export function generateShikona(

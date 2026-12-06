@@ -1,12 +1,12 @@
-# Sumo Superdash — Master Project Plan
+# Goro Sumo — Master Project Plan
 
-> Living roadmap for **Sumo Superdash**. We refine this document as new ideas emerge, and create GitHub Issues **one phase at a time** (3–5 issues per phase) rather than all up front.
+> Living roadmap for **Goro Sumo**. We refine this document as new ideas emerge, and create GitHub Issues **one phase at a time** (3–5 issues per phase) rather than all up front.
 
 ---
 
 ## 1. Game Concept & Controls
 
-**Sumo Superdash** is a humorous, physics-driven top-down 2D sumo wrestling game built for both **desktop mouse** and **mobile/tablet touch**.
+**Goro Sumo** is a humorous, physics-driven top-down 2D sumo wrestling game built for both **desktop mouse** and **mobile/tablet touch**.
 
 ### Core Mechanics
 * **Circular Wrestlers:** Each wrestler is a 2D rigid-body circle inside a circular sumo ring (*dohyo*) bordered by a straw bale rope (*tawara*).
@@ -64,7 +64,7 @@ Players land directly in a live ring where they can dash around and warm up whil
 | **Testing** | Vitest |
 
 ```text
-sumo-superdash/
+goro-sumo/
 ├── AGENTS.md                 # Concise AI workflow & engineering rules
 ├── PLAN.md                   # Living master plan (this file)
 ├── wrangler.jsonc            # Cloudflare Worker, Assets, D1, and Durable Objects config
@@ -85,7 +85,7 @@ sumo-superdash/
 ## 5. Phased Roadmap (Just-in-Time Issues)
 
 ### Phase 0 — Foundation & Automated Deployment Pipeline
-* **Goal:** Prove the full GitHub Issue → Branch → PR → Preview URL → Merge → Production pipeline with a minimal Sumo Superdash app + D1 health endpoint.
+* **Goal:** Prove the full GitHub Issue → Branch → PR → Preview URL → Merge → Production pipeline with a minimal Goro Sumo app + D1 health endpoint.
 
 ### Phase 1 — Core Sumo Physics & Practice Dojo
 * **Goal:** Pure 2D circle physics (direct pull, off-center torque/spin, close-range direct throw with recoil & slip-break, ring-out detection) + Practice Dojo with training dummies.

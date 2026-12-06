@@ -60,12 +60,12 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            const marker = "<!-- sumo-superdash-preview -->";
+            const marker = "<!-- goro-sumo-preview -->";
             const previewUrl = "${{ steps.preview.outputs.preview_url }}";
             const sha = "${{ github.event.pull_request.head.sha }}".slice(0, 7);
             const body = [
               marker,
-              "### 🥋 Sumo Superdash — Live PR Preview",
+              "### 🥋 Goro Sumo — Live PR Preview",
               "",
               `- **Preview URL:** ${previewUrl}`,
               `- **Health check:** ${previewUrl}/api/health`,
@@ -116,13 +116,13 @@ jobs:
         run: npm ci
 
       - name: Delete Worker Preview
-        run: npx wrangler preview delete --name "pr-${{ github.event.pull_request.number }}" --worker-name sumo-superdash -y -c wrangler.jsonc || true
+        run: npx wrangler preview delete --name "pr-${{ github.event.pull_request.number }}" --worker-name goro-sumo -y -c wrangler.jsonc || true
 
       - name: Update PR preview comment
         uses: actions/github-script@v7
         with:
           script: |
-            const marker = "<!-- sumo-superdash-preview -->";
+            const marker = "<!-- goro-sumo-preview -->";
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,

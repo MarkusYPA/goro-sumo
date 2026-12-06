@@ -74,8 +74,8 @@ type GameMode = "dojo" | "cpu" | "online";
 const MAX_FRAME_DT = 0.05;
 const AUTO_RESET_DELAY_SECONDS = 1.25;
 const PARTIAL_BANNER_SECONDS = 1.1;
-const HINT_STORAGE_KEY = "sumo-superdash:hint-dismissed";
-const DIFFICULTY_STORAGE_KEY = "sumo-superdash:cpu-difficulty";
+const HINT_STORAGE_KEY = "goro-sumo:hint-dismissed";
+const DIFFICULTY_STORAGE_KEY = "goro-sumo:cpu-difficulty";
 
 const CPU_STYLES: Readonly<Record<BotDifficulty, WrestlerStyle>> = Object.freeze({
   easy: {
@@ -886,7 +886,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
     if (arenaModeTitle) {
       arenaModeTitle.textContent = `ONLINE · ${code}`;
     }
-    document.title = `Sumo Superdash — Ring ${code}`;
+    document.title = `Goro Sumo — Ring ${code}`;
 
     const client = new MultiplayerClient({
       roomCode: code,
@@ -1033,12 +1033,12 @@ function mountArena(canvas: HTMLCanvasElement): void {
 
     syncPlayerNameUI();
     if (isDojo) {
-      document.title = "Sumo Superdash — Practice Dojo";
+      document.title = "Goro Sumo — Practice Dojo";
       matchOverOverlay?.classList.add("hidden");
       syncCountdownUI();
       resetDojo(activePreset);
     } else {
-      document.title = "Sumo Superdash — 1P vs. CPU";
+      document.title = "Goro Sumo — 1P vs. CPU";
       restartCpuMatch();
     }
 
@@ -1066,7 +1066,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
 
     arenaScreen?.classList.add("hidden");
     homeScreen?.classList.remove("hidden");
-    document.title = "Sumo Superdash";
+    document.title = "Goro Sumo";
     if (window.location.search.includes("room=")) {
       const cleanUrl = new URL(window.location.href);
       cleanUrl.searchParams.delete("room");

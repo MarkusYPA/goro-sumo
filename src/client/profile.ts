@@ -9,7 +9,7 @@ import {
   type UserProfile,
 } from "../shared/profile";
 
-const SESSION_TOKEN_KEY = "sumo-superdash:session-token";
+const SESSION_TOKEN_KEY = "goro-sumo:session-token";
 
 export interface ProfileController {
   getProfile: () => UserProfile | null;

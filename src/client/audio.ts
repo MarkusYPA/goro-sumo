@@ -1,4 +1,4 @@
-const MUTE_STORAGE_KEY = "sumo-superdash:muted";
+const MUTE_STORAGE_KEY = "goro-sumo:muted";
 
 function getAudioContextCtor(): typeof AudioContext | null {
   if (typeof window === "undefined") return null;
@@ -10,7 +10,7 @@ function getAudioContextCtor(): typeof AudioContext | null {
 }
 
 /**
- * Lightweight zero-asset procedural Web Audio SFX engine for Sumo Superdash.
+ * Lightweight zero-asset procedural Web Audio SFX engine for Goro Sumo.
  * Safely unlocks on first user gesture and persists mute preference in localStorage.
  */
 export class SoundEngine {

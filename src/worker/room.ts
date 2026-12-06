@@ -22,7 +22,7 @@ interface SocketAttachment {
 }
 
 /**
- * Authoritative Cloudflare Durable Object hosting a single 2-player Sumo Superdash ring.
+ * Authoritative Cloudflare Durable Object hosting a single 2-player Goro Sumo ring.
  * Uses SQLite storage + WebSocket Hibernation API and runs the shared deterministic physics engine.
  */
 export class SumoRoom extends DurableObject<WorkerBindings> {

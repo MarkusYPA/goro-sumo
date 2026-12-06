@@ -1,4 +1,4 @@
-# Sumo Superdash
+# Goro Sumo
 
 A top-down 2D physics sumo game built for **mouse and touch**, running on **Cloudflare Workers**, **Cloudflare D1 (SQLite)**, and **Durable Objects**.
 
@@ -6,24 +6,24 @@ A top-down 2D physics sumo game built for **mouse and touch**, running on **Clou
 
 | Environment | URL | Notes |
 | :--- | :--- | :--- |
-| **Production** | [sumo-superdash.kampela.workers.dev](https://sumo-superdash.kampela.workers.dev) | Auto-deployed on merge to `main` ([Health API](https://sumo-superdash.kampela.workers.dev/api/health)) |
-| **PR Previews** | `https://pr-<N>-sumo-superdash.kampela.workers.dev` | Created per Pull Request (posted as a PR comment) and deleted automatically on merge/close |
+| **Production** | [goro-sumo.kampela.workers.dev](https://goro-sumo.kampela.workers.dev) | Auto-deployed on merge to `main` ([Health API](https://goro-sumo.kampela.workers.dev/api/health)) |
+| **PR Previews** | `https://pr-<N>-goro-sumo.kampela.workers.dev` | Created per Pull Request (posted as a PR comment) and deleted automatically on merge/close |
 
 ---
 
-## What Is Sumo Superdash?
+## What Is Goro Sumo?
 
 Each wrestler is a 2D rigid-body circle inside a circular sumo ring (*dohyo*). You win a round by forcing your opponent out of the ring first.
 
 ### Core Controls
-* **Pull-to-Dash (Left mouse drag / 1-finger drag):** Press on your wrestler and pull directly in the direction you want to apply force.
+* **Pull-to-Dash (Drag self):** Press on your wrestler and drag directly in the direction you want to apply force (unified mouse & single-finger touch).
   * **Center pull:** Pure linear force for a fast straight charge.
   * **Off-center pull:** Adds rotational torque ($\tau = r \times F$) so your wrestler spins.
-* **Grab & Release (Right-click on desktop / dedicated Grab button on touch):** Latch onto your opponent's *mawashi* (belt) when in reach. Combine a grab with an off-center spin pull to swing and fling your opponent out of the ring.
+* **Direct Throw (Drag nearby foe):** When an opponent or training dummy is within close reach, drag directly on them to pull a violet force arrow and heave them across the ring (with a smaller opposite recoil on yourself).
 
-### Planned Game Modes
-1. **Practice Dojo:** Solo ring with static and pushable training dummies to practice charges, off-center spins, and grab-throws.
-2. **1P vs. CPU:** Single-player matches against a physics-aware bot using the exact same pull and grab mechanics.
+### Game Modes
+1. **Practice Dojo:** Solo ring with static and pushable training dummies to practice charges, off-center spins, and close-range throws.
+2. **1P vs. CPU:** Single-player matches against a physics-aware bot using the exact same dash and throw mechanics.
 3. **Online 2P (WebSockets):** Drop straight into a live ring with zero lobby clutter—either via **Quick Match** or a **4-letter Private Room Code / Invite Link** to play a friend.
 
 ### Profiles & Stats
@@ -45,7 +45,7 @@ Each wrestler is a 2D rigid-body circle inside a circular sumo ring (*dohyo*). Y
 ### Repository Layout
 
 ```text
-sumo-superdash/
+goro-sumo/
 ├── README.md                  # Game overview & local dev instructions (this file)
 ├── PLAN.md                    # Living roadmap & feature design
 ├── AGENTS.md                  # Concise AI workflow rules & coding conventions

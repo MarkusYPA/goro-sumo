@@ -1,6 +1,6 @@
 # AI-Driven Development Workflow — User Manual
 
-This manual is your day-to-day playbook for steering **Sumo Superdash** through GitHub Issues, Antigravity, and GitHub Actions—with minimal work on your local computer and tight control over both project direction and AI token usage.
+This manual is your day-to-day playbook for steering **Goro Sumo** through GitHub Issues, Antigravity, and GitHub Actions—with minimal work on your local computer and tight control over both project direction and AI token usage.
 
 ---
 
@@ -23,7 +23,7 @@ This manual is your day-to-day playbook for steering **Sumo Superdash** through 
               ├──▶ GitHub Actions: CI (typecheck, Vitest, build)
               └──▶ GitHub Actions: PR Preview
                      • Migrates isolated preview D1 DB
-                     • Deploys live URL: https://pr-N-sumo-superdash.<subdomain>.workers.dev
+                     • Deploys live URL: https://pr-N-goro-sumo.<subdomain>.workers.dev
                      • Posts clickable link in PR comments
               │
               ▼
