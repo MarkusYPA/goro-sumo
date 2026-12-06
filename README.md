@@ -107,3 +107,7 @@ npm run cf-typegen   # Regenerate worker-configuration.d.ts after editing wrangl
 * **[AGENTS.md](AGENTS.md):** Rules and repo map used by AI coding agents.
 * **[docs/WORKFLOW_MANUAL.md](docs/WORKFLOW_MANUAL.md):** User manual for managing issues, prompting the AI, testing PR previews, and merging releases.
 * **[docs/HOW_IT_WAS_BUILT.md](docs/HOW_IT_WAS_BUILT.md):** Deep-dive explanation of how this AI-driven GitHub + Cloudflare setup was designed and built.
+
+---
+
+&copy; 2026 Markus Amberla
