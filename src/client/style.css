@@ -1694,3 +1694,51 @@ body {
     font-size: 0.74rem;
   }
 }
+
+/* Safe-area inset support for installed standalone PWA on notched phones */
+.home-screen {
+  padding-top: max(1.25rem, env(safe-area-inset-top));
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+  padding-left: max(1.25rem, env(safe-area-inset-left));
+  padding-right: max(1.25rem, env(safe-area-inset-right));
+}
+
+.home-corner-bar {
+  top: max(0.85rem, env(safe-area-inset-top));
+  right: max(0.85rem, env(safe-area-inset-right));
+}
+
+.home-bottom-corner {
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.shell {
+  padding-top: max(0.65rem, env(safe-area-inset-top));
+  padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
+/* Mobile portrait framing: use full width and tall canvas so the zoomed circular dohyo fills small phone screens */
+@media (max-width: 600px) and (orientation: portrait) {
+  .shell {
+    padding-top: max(0.45rem, env(safe-area-inset-top));
+    padding-bottom: max(0.45rem, env(safe-area-inset-bottom));
+    padding-left: max(0.35rem, env(safe-area-inset-left));
+    padding-right: max(0.35rem, env(safe-area-inset-right));
+    gap: 0.4rem;
+  }
+
+  .arena-frame {
+    width: 100%;
+    max-width: 100%;
+    max-height: none;
+    aspect-ratio: auto;
+    padding: 4px;
+    border-radius: 14px;
+  }
+
+  #dohyo {
+    border-radius: 10px;
+  }
+}

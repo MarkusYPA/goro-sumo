@@ -71,14 +71,32 @@ export interface RenderOptions {
   bodyStyles?: Readonly<Record<string, WrestlerStyle>>;
 }
 
+/**
+ * Tighter logical span used on narrow portrait phone screens so the full circular
+ * dohyo (RING_RADIUS = 230 + straw rope bales + cardinal tokudawara up to ~250)
+ * fills the phone width cleanly without wasting space on the outer square borders.
+ */
+export const MOBILE_PORTRAIT_ARENA_SPAN = 516;
+export const MOBILE_PORTRAIT_MAX_WIDTH = 600;
+const ARENA_FLOOR_COLOR = "#5c3b22";
+
+export function isMobilePortraitViewport(
+  viewportWidth: number,
+  viewportHeight: number,
+): boolean {
+  return viewportWidth <= MOBILE_PORTRAIT_MAX_WIDTH && viewportHeight > viewportWidth;
+}
+
 export function computeArenaTransform(
   cssWidth: number,
   cssHeight: number,
   dpr: number = 1,
+  options: { mobilePortrait?: boolean } = {},
 ): ArenaTransform {
   const safeW = Math.max(cssWidth, 1);
   const safeH = Math.max(cssHeight, 1);
-  const scale = Math.min(safeW, safeH) / ARENA_SIZE;
+  const arenaSpan = options.mobilePortrait ? MOBILE_PORTRAIT_ARENA_SPAN : ARENA_SIZE;
+  const scale = Math.min(safeW, safeH) / arenaSpan;
   return {
     cssWidth: safeW,
     cssHeight: safeH,
@@ -124,7 +142,11 @@ export function syncCanvasSize(canvas: HTMLCanvasElement): ArenaTransform {
     canvas.height = targetHeight;
   }
 
-  return computeArenaTransform(cssWidth, cssHeight, dpr);
+  const mobilePortrait =
+    typeof window !== "undefined" &&
+    isMobilePortraitViewport(window.innerWidth, window.innerHeight);
+
+  return computeArenaTransform(cssWidth, cssHeight, dpr, { mobilePortrait });
 }
 
 export function createImpactFlash(event: CollisionEvent): ImpactFlash {
@@ -1394,7 +1416,8 @@ export function renderWorld(
 ): void {
   ctx.save();
   ctx.setTransform(transform.dpr, 0, 0, transform.dpr, 0, 0);
-  ctx.clearRect(0, 0, transform.cssWidth, transform.cssHeight);
+  ctx.fillStyle = ARENA_FLOOR_COLOR;
+  ctx.fillRect(0, 0, transform.cssWidth, transform.cssHeight);
 
   // Move origin to ring center (plus subtle reduced-motion-safe screen shake) and scale
   const shakeX = options.fx ? options.fx.shakeX : 0;
