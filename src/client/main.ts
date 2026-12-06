@@ -112,6 +112,7 @@ function getDifficultyBadge(difficulty: BotDifficulty): string {
 }
 
 async function checkWorkerHealth(): Promise<void> {
+  const bar = document.getElementById("status-bar");
   const dot = document.getElementById("status-dot");
   const text = document.getElementById("status-text");
   if (!dot || !text) return;
@@ -121,7 +122,8 @@ async function checkWorkerHealth(): Promise<void> {
     const data = (await res.json()) as HealthResponse;
     if (!res.ok || !data.ok) {
       dot.className = "status-dot err";
-      text.textContent = `${data.env} · D1 ${data.db.status}`;
+      text.textContent = "Offline";
+      if (bar) bar.title = `${data.env} · D1 ${data.db.status}`;
       return;
     }
 
@@ -133,10 +135,17 @@ async function checkWorkerHealth(): Promise<void> {
         : `D1 ${data.db.status}`;
 
     dot.className = "status-dot ok";
-    text.textContent = `${data.env} · API ok · ${dbLabel}`;
+    text.textContent =
+      data.env === "production"
+        ? "Online"
+        : data.env === "preview"
+          ? "Preview"
+          : "Local";
+    if (bar) bar.title = `${data.env} · API ok · ${dbLabel}`;
   } catch {
     dot.className = "status-dot err";
-    text.textContent = "API offline";
+    text.textContent = "Offline";
+    if (bar) bar.title = "API offline";
   }
 }
 

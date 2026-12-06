@@ -292,6 +292,20 @@ body {
   left: 50%;
   transform: translateX(-50%);
   z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.68rem;
+  color: rgba(210, 191, 165, 0.56);
+  white-space: nowrap;
+}
+
+.home-copyright {
+  letter-spacing: 0.02em;
+}
+
+.home-footer-sep {
+  opacity: 0.5;
 }
 
 .setup-meta-row {
@@ -1142,30 +1156,25 @@ body {
 .status-badge {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.35rem 0.75rem;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.32);
-  border: 1px solid rgba(255, 243, 214, 0.12);
-  font-size: 0.74rem;
-  color: var(--text-muted);
+  gap: 0.3rem;
+  font-size: 0.68rem;
+  color: rgba(210, 191, 165, 0.52);
+  opacity: 0.85;
 }
 
 .status-dot {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: var(--warn);
+  background: rgba(245, 158, 11, 0.7);
 }
 
 .status-dot.ok {
-  background: var(--ok);
-  box-shadow: 0 0 6px var(--ok);
+  background: rgba(52, 211, 153, 0.68);
 }
 
 .status-dot.err {
-  background: var(--err);
-  box-shadow: 0 0 6px var(--err);
+  background: rgba(248, 113, 113, 0.85);
 }
 
 .modal-backdrop {
