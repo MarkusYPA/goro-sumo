@@ -75,7 +75,7 @@ describe("Practice Dojo presets and archetypes", () => {
     const post = findBody(teppoWorld, "post-1")!;
     const pTeppo = findBody(teppoWorld, DOJO_PLAYER_ID)!;
     expect(post.isStatic).toBe(true);
-    expect(post.grabbable).toBe(true);
+    expect(post.throwable).toBe(false);
 
     const postStartX = post.x;
     const postStartY = post.y;

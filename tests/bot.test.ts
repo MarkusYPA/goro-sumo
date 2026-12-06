@@ -158,15 +158,15 @@ describe("Physics-driven CPU wrestler AI", () => {
     expect(Math.hypot(cpu.x, cpu.y)).toBeLessThan(RING_RADIUS - 35);
   });
 
-  it("initiates a belt grab, whips with spin, and releases to fling opponent", () => {
+  it("executes a close-range throw when opponent is within throwReach", () => {
     const world = createMatchWorld({ p1Id: "player", p2Id: "cpu" });
     const player = findBody(world, "player")!;
     const cpu = findBody(world, "cpu")!;
 
-    // Place player near the outer ring and CPU right inside grab reach
+    // Place player near the outer ring and CPU right inside throw reach
     cpu.x = 60;
     cpu.y = 0;
-    player.x = 142; // center dist = 82 -> gap = 82 - 72 = 10 <= grabReach (28)
+    player.x = 142; // center dist = 82 -> gap = 82 - 72 = 10 <= throwReach (28)
     player.y = 12;
 
     const bot = createBotState({
@@ -177,17 +177,20 @@ describe("Physics-driven CPU wrestler AI", () => {
     });
     bot.decisionTimer = 0;
 
-    const actions = new Set<string>();
+    let threw = false;
     const dt = world.config.fixedDt;
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < 60; i++) {
       const res = stepBot(world, bot, dt);
-      if (res.action !== "idle") actions.add(res.action);
+      if (res.action === "throw" && res.throwResult?.applied) {
+        threw = true;
+        break;
+      }
       stepWorld(world, dt);
       if (player.outOfRing) break;
     }
 
-    expect(actions.has("grab_start")).toBe(true);
-    expect(actions.has("grab_whip")).toBe(true);
+    expect(threw).toBe(true);
+    expect(Math.hypot(player.vx, player.vy)).toBeGreaterThan(150);
   });
 
   it("is 100% deterministic when supplied with a seeded RNG", () => {

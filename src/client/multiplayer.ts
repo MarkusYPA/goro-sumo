@@ -5,8 +5,8 @@ import {
   createWorld,
   normalizeAngle,
   type Body,
-  type GrabJoint,
   type PullInput,
+  type ThrowInput,
   type WorldState,
 } from "../shared/physics";
 import type {
@@ -48,7 +48,8 @@ function serializedToBody(s: SerializedBody): Body {
     radius: s.radius,
     stamina: s.stamina,
     dashCooldown: s.dashCooldown,
-    grabCooldown: s.grabCooldown,
+    throwCooldown: s.throwCooldown,
+    thrownTimer: s.thrownTimer,
   });
   body.outOfRing = s.outOfRing;
   return body;
@@ -88,11 +89,8 @@ export function buildInterpolatedWorld(
     return body;
   });
 
-  const grabs: GrabJoint[] = curr.grabs.map((g) => ({ ...g }));
-
   const world = createWorld(bodies, DEFAULT_PHYSICS_CONFIG);
   world.tick = curr.tick;
-  world.grabs = grabs;
   return world;
 }
 
@@ -197,12 +195,14 @@ export class MultiplayerClient {
     });
   }
 
-  public sendGrabStart(): void {
-    this.send({ type: "grab_start" });
-  }
-
-  public sendGrabRelease(): void {
-    this.send({ type: "grab_release" });
+  public sendThrow(input: ThrowInput): void {
+    this.send({
+      type: "throw",
+      targetId: input.targetId,
+      anchorOffset: input.anchorOffset,
+      pullVector: input.pullVector,
+      ...(input.slipped ? { slipped: true } : {}),
+    });
   }
 
   public sendRematch(): void {

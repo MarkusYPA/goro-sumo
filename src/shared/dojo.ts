@@ -27,7 +27,7 @@ export const DOJO_PRESETS: readonly DojoPreset[] = Object.freeze([
     id: "one-dummy",
     label: "1 Straw Dummy",
     shortLabel: "1 Dummy",
-    description: "Classic 1-on-1 dummy for charges, spins, and belt throws.",
+    description: "Classic 1-on-1 dummy for charges, spins, and close-range throws.",
   },
   {
     id: "three-dummies",
@@ -39,7 +39,7 @@ export const DOJO_PRESETS: readonly DojoPreset[] = Object.freeze([
     id: "teppo-combo",
     label: "Teppo Post + Dummy",
     shortLabel: "Teppo + Dummy",
-    description: "Immovable striking post for spin deflections and grab-pivots.",
+    description: "Immovable striking post for spin deflections and bank throws.",
   },
   {
     id: "heavy-barrels",
@@ -79,7 +79,7 @@ function createStrawDummy(id: string, x: number, y: number): Body {
     friction: 0.4,
     linearDamping: 2.1,
     angularDamping: 1.9,
-    grabbable: true,
+    throwable: true,
   });
 }
 
@@ -96,7 +96,7 @@ function createWeightedBarrel(id: string, x: number, y: number): Body {
     friction: 0.45,
     linearDamping: 2.7,
     angularDamping: 2.4,
-    grabbable: true,
+    throwable: true,
   });
 }
 
@@ -111,7 +111,7 @@ function createTeppoPost(id: string, x: number, y: number): Body {
     isStatic: true,
     restitution: 0.65,
     friction: 0.55,
-    grabbable: true,
+    throwable: false,
   });
 }
 

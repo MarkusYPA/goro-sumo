@@ -6,12 +6,14 @@ import {
   createFxState,
   sampleBodyMotionFx,
   spawnCollisionFx,
+  spawnCooldownReadyFx,
   spawnDashFx,
   spawnRingOutFx,
+  spawnThrowFx,
   stepFx,
 } from "../src/client/fx";
 import { createSeededRng } from "../src/shared/bot";
-import { applyPull, createBody, createWorld } from "../src/shared/physics";
+import { applyPull, applyThrow, createBody, createWorld } from "../src/shared/physics";
 
 describe("Client visual FX engine", () => {
   it("spawns clay dust puffs on dash and spin arc on off-center pull", () => {
@@ -33,6 +35,43 @@ describe("Client visual FX engine", () => {
     expect(dust.length).toBeGreaterThanOrEqual(5);
     expect(spinTrails).toHaveLength(1);
     expect(spinTrails[0].spinSign).toBe(1);
+  });
+
+  it("spawns heave shockwave, fling sparks, bracing dust, and slip-snap cues for throws", () => {
+    const world = createWorld([
+      createBody({ id: "p1", x: -40, y: 0 }),
+      createBody({ id: "p2", x: 40, y: 0 }),
+    ]);
+    const fxFull = createFxState({ rng: createSeededRng(10) });
+    const fullThrow = applyThrow(world, {
+      throwerId: "p1",
+      targetId: "p2",
+      anchorOffset: { x: 0, y: -30 },
+      pullVector: { x: 140, y: 0 },
+    });
+    expect(fullThrow.applied).toBe(true);
+
+    spawnThrowFx(fxFull, world.bodies[0], world.bodies[1], fullThrow);
+    expect(fxFull.shockwaves).toHaveLength(1);
+    expect(fxFull.particles.some((p) => p.kind === "spark")).toBe(true);
+    expect(fxFull.particles.some((p) => p.kind === "dust")).toBe(true);
+    expect(fxFull.trails.some((t) => t.kind === "spin")).toBe(true);
+    expect(fxFull.shakeTrauma).toBeGreaterThan(0.2);
+
+    const fxSlip = createFxState({ rng: createSeededRng(11) });
+    spawnThrowFx(fxSlip, world.bodies[0], world.bodies[1], {
+      ...fullThrow,
+      slipped: true,
+    });
+    expect(fxSlip.shockwaves).toHaveLength(1);
+    expect(fxSlip.particles.some((p) => p.kind === "spark")).toBe(true);
+    expect(fxSlip.shakeTrauma).toBeLessThan(fxFull.shakeTrauma);
+
+    // Cooldown ready glint spawns subtle distinct rings for dash vs throw
+    spawnCooldownReadyFx(fxSlip, world.bodies[0], "dash");
+    spawnCooldownReadyFx(fxSlip, world.bodies[0], "throw");
+    expect(fxSlip.shockwaves).toHaveLength(3);
+    expect(fxSlip.shockwaves[1].color).not.toBe(fxSlip.shockwaves[2].color);
   });
 
   it("spawns impact sparks, shockwave, and shake on heavy collisions while respecting reduced motion", () => {

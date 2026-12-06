@@ -4,12 +4,11 @@ import {
   MATCH_OPPONENT_ID,
   MATCH_PLAYER_ID,
   applyMatchPull,
+  applyMatchThrow,
   canAcceptMatchInput,
   createMatchState,
   getCountdownCue,
-  releaseMatchGrab,
   resetMatch,
-  startMatchGrab,
   stepMatch,
   type MatchState,
 } from "../src/shared/match";
@@ -34,17 +33,21 @@ describe("Best-of-3 match state machine", () => {
     expect(canAcceptMatchInput(match)).toBe(false);
     expect(getCountdownCue(match)).toBe("3");
 
-    // Pulls and grabs are rejected during countdown
+    // Pulls and throws are rejected during countdown
     const pullBlocked = applyMatchPull(match, {
       bodyId: MATCH_PLAYER_ID,
       anchorOffset: { x: 0, y: 0 },
       pullVector: { x: 100, y: 0 },
     });
     expect(pullBlocked).toBeNull();
-    expect(startMatchGrab(match, MATCH_PLAYER_ID)).toEqual({
-      started: false,
-      reason: "match_not_playing",
-    });
+    expect(
+      applyMatchThrow(match, {
+        throwerId: MATCH_PLAYER_ID,
+        targetId: MATCH_OPPONENT_ID,
+        anchorOffset: { x: 0, y: 0 },
+        pullVector: { x: 100, y: 0 },
+      }),
+    ).toBeNull();
 
     // Advance into "2" and "1"
     advanceSeconds(match, 0.8);
@@ -175,19 +178,22 @@ describe("Best-of-3 match state machine", () => {
     expect(match.scores).toEqual({ p1: 0, p2: 0 });
   });
 
-  it("allows grab and release during playing phase", () => {
+  it("allows close-range throws during playing phase", () => {
     const match = createMatchState({ countdownSeconds: 0 });
     const p1 = findBody(match.world, MATCH_PLAYER_ID)!;
     const p2 = findBody(match.world, MATCH_OPPONENT_ID)!;
-    // Move within grab reach
+    // Move within throw reach
     p1.x = -38;
     p2.x = 38;
 
-    const grab = startMatchGrab(match, MATCH_PLAYER_ID);
-    expect(grab.started).toBe(true);
-    expect(match.world.grabs).toHaveLength(1);
-
-    expect(releaseMatchGrab(match, MATCH_PLAYER_ID)).toBe(true);
-    expect(match.world.grabs).toHaveLength(0);
+    const res = applyMatchThrow(match, {
+      throwerId: MATCH_PLAYER_ID,
+      targetId: MATCH_OPPONENT_ID,
+      anchorOffset: { x: 0, y: 0 },
+      pullVector: { x: 120, y: 0 },
+    });
+    expect(res?.applied).toBe(true);
+    expect(p2.vx).toBeGreaterThan(200);
+    expect(p1.vx).toBeLessThan(0);
   });
 });

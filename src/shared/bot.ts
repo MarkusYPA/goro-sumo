@@ -1,20 +1,20 @@
 import {
   applyMatchPull,
+  applyMatchThrow,
   canAcceptMatchInput,
-  releaseMatchGrab,
-  startMatchGrab,
   type MatchState,
 } from "./match";
 import {
   applyPull,
+  applyThrow,
+  computeThrowStaminaCost,
   findBody,
-  findGrabbableTarget,
-  getActiveGrab,
-  releaseGrab,
-  startGrab,
+  findThrowableTarget,
   type Body,
   type PullInput,
   type PullResult,
+  type ThrowInput,
+  type ThrowResult,
   type Vec2,
   type WorldState,
 } from "./physics";
@@ -35,21 +35,21 @@ export const BOT_DIFFICULTIES: readonly BotDifficultyInfo[] = Object.freeze([
     label: "Easy",
     shortLabel: "Easy",
     badge: "CPU · EASY",
-    description: "Relaxed cadence, straight charges, rare belt grabs.",
+    description: "Relaxed cadence, straight charges, occasional close throws.",
   },
   {
     id: "medium",
     label: "Medium",
     shortLabel: "Medium",
     badge: "CPU · MED",
-    description: "Recovers from the edge, aims outward, mixes in belt throws.",
+    description: "Recovers from the edge, aims outward, mixes in close throws.",
   },
   {
     id: "hard",
     label: "Hard",
     shortLabel: "Hard",
     badge: "CPU · HARD",
-    description: "Fast reactions, leads targets, sets up spinning edge throws.",
+    description: "Fast reactions, leads targets, pulls off clutch edge-reversal throws.",
   },
 ]);
 
@@ -59,11 +59,11 @@ export interface BotTuning {
   /** Base interval (seconds) between tactical decisions. */
   decisionIntervalMin: number;
   decisionIntervalMax: number;
-  /** Interval (seconds) when in urgent edge danger or holding a grab. */
+  /** Interval (seconds) when in urgent edge danger. */
   urgentInterval: number;
   /** Aim angle jitter half-range in radians. */
   aimJitterRad: number;
-  /** Pull power fraction range [0..1] for normal offensive dashes. */
+  /** Pull power fraction range [0..1] for normal offensive dashes and throws. */
   minPower: number;
   maxPower: number;
   /** Fraction of ringRadius considered urgent edge danger. */
@@ -74,12 +74,10 @@ export interface BotTuning {
   targetLeadSeconds: number;
   /** How strongly the bot aims for the opponent's inside flank [0..1]. */
   outwardFlankBias: number;
-  /** Chance [0..1] to add deliberate off-center spin on offensive charges. */
+  /** Chance [0..1] to add deliberate off-center spin on offensive charges/throws. */
   spinChargeChance: number;
-  /** Chance [0..1] to initiate a grab when in reach and able to follow up. */
-  grabChance: number;
-  /** Minimum opponent outward speed before releasing a spin-throw grab. */
-  throwReleaseOutwardSpeed: number;
+  /** Chance [0..1] to execute a close-range throw when opponent is within throwReach. */
+  throwChance: number;
   /** Minimum stamina before initiating a non-urgent offensive dash. */
   attackStaminaThreshold: number;
 }
@@ -97,8 +95,7 @@ export const BOT_TUNING: Readonly<Record<BotDifficulty, Readonly<BotTuning>>> = 
     targetLeadSeconds: 0.0,
     outwardFlankBias: 0.0,
     spinChargeChance: 0.08,
-    grabChance: 0.12,
-    throwReleaseOutwardSpeed: 95,
+    throwChance: 0.16,
     attackStaminaThreshold: 0.62,
   }),
   medium: Object.freeze({
@@ -113,8 +110,7 @@ export const BOT_TUNING: Readonly<Record<BotDifficulty, Readonly<BotTuning>>> = 
     targetLeadSeconds: 0.14,
     outwardFlankBias: 0.45,
     spinChargeChance: 0.22,
-    grabChance: 0.45,
-    throwReleaseOutwardSpeed: 135,
+    throwChance: 0.48,
     attackStaminaThreshold: 0.48,
   }),
   hard: Object.freeze({
@@ -128,28 +124,20 @@ export const BOT_TUNING: Readonly<Record<BotDifficulty, Readonly<BotTuning>>> = 
     edgeLookaheadSeconds: 0.36,
     targetLeadSeconds: 0.22,
     outwardFlankBias: 0.7,
-    spinChargeChance: 0.16,
-    grabChance: 0.75,
-    throwReleaseOutwardSpeed: 150,
+    spinChargeChance: 0.22,
+    throwChance: 0.78,
     attackStaminaThreshold: 0.44,
   }),
 });
 
-export type BotActionType =
-  | "idle"
-  | "recover"
-  | "attack"
-  | "grab_start"
-  | "grab_whip"
-  | "grab_release";
+export type BotActionType = "idle" | "recover" | "attack" | "throw";
 
 export interface BotState {
   difficulty: BotDifficulty;
   botId: string;
   opponentId: string;
   decisionTimer: number;
-  grabCheckTimer: number;
-  spinDir: 1 | -1;
+  throwCheckTimer: number;
   lastAction: BotActionType;
   rng: BotRng;
 }
@@ -158,6 +146,8 @@ export interface BotStepResult {
   action: BotActionType;
   pullInput?: PullInput;
   pullResult?: PullResult | null;
+  throwInput?: ThrowInput;
+  throwResult?: ThrowResult | null;
 }
 
 /**
@@ -187,8 +177,7 @@ export function createBotState(options: {
     botId: options.botId,
     opponentId: options.opponentId,
     decisionTimer: tuning.decisionIntervalMin * 0.55,
-    grabCheckTimer: 0,
-    spinDir: 1,
+    throwCheckTimer: 0,
     lastAction: "idle",
     rng,
   };
@@ -198,8 +187,7 @@ export function resetBotState(bot: BotState, difficulty: BotDifficulty = bot.dif
   bot.difficulty = difficulty;
   const tuning = BOT_TUNING[difficulty];
   bot.decisionTimer = tuning.decisionIntervalMin * 0.55;
-  bot.grabCheckTimer = 0;
-  bot.spinDir = 1;
+  bot.throwCheckTimer = 0;
   bot.lastAction = "idle";
 }
 
@@ -223,23 +211,67 @@ function randRange(rng: BotRng, min: number, max: number): number {
 }
 
 /**
- * Pick the spin direction (+1 CW, -1 CCW in Y-down space) that whips the opponent
- * toward the nearest ring boundary.
+ * Pick the spin direction (+1 CW, -1 CCW in Y-down space) that curves toward the ring boundary.
  */
 function pickOutwardSpinDir(bot: Body, opponent: Body): 1 | -1 {
   const toOppX = opponent.x - bot.x;
   const toOppY = opponent.y - bot.y;
-  // In Y-down space, +1 (CW) rotates vector (x, y) toward (-y, x).
   const cwTangX = -toOppY;
   const cwTangY = toOppX;
   const outwardDot = cwTangX * opponent.x + cwTangY * opponent.y;
   return outwardDot >= 0 ? 1 : -1;
 }
 
+/**
+ * Choose a smart throw direction: hurls the opponent toward the nearest ring edge while
+ * ensuring the opposite recoil force doesn't send the bot itself out of bounds.
+ */
+function pickThrowDirection(
+  bot: Body,
+  opponent: Body,
+  ringR: number,
+  difficulty: BotDifficulty,
+): Vec2 {
+  const botDist = Math.hypot(bot.x, bot.y);
+  const oppDist = Math.hypot(opponent.x, opponent.y);
+
+  // If bot's back is near the rope, throwing the opponent past the bot toward the bot's
+  // edge doubles as a clutch ring-out AND recoils the bot back toward safety!
+  if (difficulty !== "easy" && botDist > ringR * 0.6) {
+    const botOut = normalize(bot.x, bot.y);
+    const toOpp = normalize(opponent.x - bot.x, opponent.y - bot.y);
+    const sideDot = botOut.x * toOpp.x + botOut.y * toOpp.y;
+    if (sideDot < 0.25) {
+      // Opponent is inside/beside us: heave them past our shoulder toward the outer rope!
+      const cross = botOut.x * toOpp.y - botOut.y * toOpp.x;
+      const sideSign = cross >= 0 ? 1 : -1;
+      return rotateVec(botOut, sideSign * 0.34);
+    }
+  }
+
+  // Otherwise aim radially outward through the opponent toward the nearest rope.
+  let throwDir =
+    oppDist > 16
+      ? normalize(opponent.x, opponent.y)
+      : normalize(opponent.x - bot.x, opponent.y - bot.y);
+
+  // Avoid recoiling ourselves straight out if we're close to the edge on the opposite side.
+  if (difficulty !== "easy" && botDist > ringR * 0.56) {
+    const botOut = normalize(bot.x, bot.y);
+    const recoilOutwardDot = -(throwDir.x * botOut.x + throwDir.y * botOut.y);
+    if (recoilOutwardDot > 0.35) {
+      const cross = botOut.x * throwDir.y - botOut.y * throwDir.x;
+      const deflectSign = cross >= 0 ? 1 : -1;
+      throwDir = rotateVec(throwDir, deflectSign * 0.65);
+    }
+  }
+
+  return throwDir;
+}
+
 interface BotActionExecutors {
   pull: (input: PullInput) => PullResult | null;
-  grab: (grabberId: string) => boolean;
-  release: (grabberId: string) => boolean;
+  throwTarget: (input: ThrowInput) => ThrowResult | null;
 }
 
 function runBotDecision(
@@ -261,83 +293,82 @@ function runBotDecision(
   const ringR = cfg.ringRadius;
 
   botState.decisionTimer = Math.max(0, botState.decisionTimer - dt);
-  botState.grabCheckTimer = Math.max(0, botState.grabCheckTimer - dt);
+  botState.throwCheckTimer = Math.max(0, botState.throwCheckTimer - dt);
 
   const botDist = Math.hypot(bot.x, bot.y);
   const oppDist = Math.hypot(opponent.x, opponent.y);
   const botOutwardSpeed = botDist > 1 ? (bot.vx * bot.x + bot.vy * bot.y) / botDist : 0;
-  const activeGrab = getActiveGrab(world, bot.id);
 
-  // 1. Holding a belt grab: whip the opponent outward and release at peak sling speed.
-  if (activeGrab) {
-    const remaining = Math.max(0, activeGrab.maxDuration - activeGrab.elapsed);
-    const oppOutDir = oppDist > 1 ? { x: opponent.x / oppDist, y: opponent.y / oppDist } : { x: 1, y: 0 };
-    const oppOutwardSpeed = opponent.vx * oppOutDir.x + opponent.vy * oppOutDir.y;
+  // 1. Check for close-range throw opportunity (including clutch edge-reversal throws!).
+  const throwableOpp =
+    bot.throwCooldown <= 0
+      ? findThrowableTarget(world, bot.id, opponent.id)
+      : null;
 
-    const botInSevereDanger =
-      botDist > ringR * 0.72 && (oppDist < botDist - 10 || botOutwardSpeed > 40);
-    const readyToFling =
-      activeGrab.elapsed >= 0.2 &&
-      oppOutwardSpeed >= tuning.throwReleaseOutwardSpeed &&
-      oppDist > ringR * 0.36;
-    const aboutToSlip = remaining <= 0.22 && oppOutwardSpeed > 40;
-
-    if (botInSevereDanger || readyToFling || aboutToSlip) {
-      executors.release(bot.id);
-      botState.decisionTimer = tuning.urgentInterval;
-      botState.lastAction = "grab_release";
-      return { action: "grab_release" };
-    }
-
-    // Perform a spin-whip pull while holding the belt, pulling slightly toward ring center.
-    if (
-      botState.decisionTimer <= 0 &&
-      bot.dashCooldown <= 0 &&
-      bot.stamina + 1e-6 >= cfg.dashStaminaCost
-    ) {
-      botState.spinDir = pickOutwardSpinDir(bot, opponent);
-      const inwardDir =
-        botDist > 12
-          ? normalize(-bot.x, -bot.y)
-          : normalize(-(opponent.x - bot.x), -(opponent.y - bot.y));
-      const jitter = randRange(botState.rng, -tuning.aimJitterRad * 0.5, tuning.aimJitterRad * 0.5);
-      const pullDir = rotateVec(inwardDir, jitter);
-
-      // anchorDir perpendicular to pullDir so r x F has exact sign = spinDir.
-      const anchorRadius = bot.radius * 0.84;
-      const anchorOffset: Vec2 = {
-        x: pullDir.y * botState.spinDir * anchorRadius,
-        y: -pullDir.x * botState.spinDir * anchorRadius,
-      };
-      const pullMag = cfg.maxPullDistance * randRange(botState.rng, 0.82, 1.0);
-      const pullInput: PullInput = {
-        bodyId: bot.id,
-        anchorOffset,
-        pullVector: {
-          x: pullDir.x * pullMag,
-          y: pullDir.y * pullMag,
-        },
-      };
-
-      const pullResult = executors.pull(pullInput);
-      botState.decisionTimer = tuning.urgentInterval;
-      botState.lastAction = "grab_whip";
-      return { action: "grab_whip", pullInput, pullResult };
-    }
-
-    botState.lastAction = "idle";
-    return { action: "idle" };
-  }
-
-  // 2. Assess ring-edge danger (current radius or predicted outward trajectory).
   const predX = bot.x + bot.vx * tuning.edgeLookaheadSeconds;
   const predY = bot.y + bot.vy * tuning.edgeLookaheadSeconds;
   const predDist = Math.hypot(predX, predY);
-
   const isEdgeEmergency =
     botDist >= ringR * tuning.edgeDangerFraction ||
     (predDist >= ringR * 0.9 && botOutwardSpeed > 35);
 
+  if (throwableOpp && botState.throwCheckTimer <= 0) {
+    const oppNearEdge = oppDist >= ringR * 0.42;
+    const isClutchReversal = isEdgeEmergency && botState.difficulty !== "easy";
+    const rollChance = isClutchReversal
+      ? Math.min(0.92, tuning.throwChance + 0.25)
+      : oppNearEdge
+        ? Math.min(0.95, tuning.throwChance + 0.15)
+        : tuning.throwChance;
+
+    const power = isClutchReversal || oppNearEdge
+      ? randRange(botState.rng, Math.max(tuning.minPower, 0.8), Math.max(tuning.maxPower, 0.96))
+      : randRange(botState.rng, tuning.minPower, tuning.maxPower);
+    const neededStamina = computeThrowStaminaCost(power, cfg);
+
+    if (bot.stamina + 1e-6 >= neededStamina && botState.rng() < rollChance) {
+      const baseDir = pickThrowDirection(bot, opponent, ringR, botState.difficulty);
+      const jitter = randRange(
+        botState.rng,
+        -tuning.aimJitterRad * 0.75,
+        tuning.aimJitterRad * 0.75,
+      );
+      const throwDir = rotateVec(baseDir, jitter);
+      const pullMag = cfg.maxPullDistance * power;
+
+      let anchorOffset: Vec2 = { x: 0, y: 0 };
+      if (botState.rng() < tuning.spinChargeChance + 0.18) {
+        const spinSign = pickOutwardSpinDir(bot, opponent);
+        const lever = opponent.radius * randRange(botState.rng, 0.35, 0.65);
+        anchorOffset = {
+          x: throwDir.y * spinSign * lever,
+          y: -throwDir.x * spinSign * lever,
+        };
+      }
+
+      const throwInput: ThrowInput = {
+        throwerId: bot.id,
+        targetId: opponent.id,
+        anchorOffset,
+        pullVector: {
+          x: throwDir.x * pullMag,
+          y: throwDir.y * pullMag,
+        },
+      };
+
+      const throwResult = executors.throwTarget(throwInput);
+      if (throwResult?.applied) {
+        botState.throwCheckTimer = 0.28;
+        botState.decisionTimer = Math.max(botState.decisionTimer, tuning.urgentInterval);
+        botState.lastAction = "throw";
+        return { action: "throw", throwInput, throwResult };
+      }
+    }
+
+    botState.throwCheckTimer = 0.22;
+  }
+
+  // 2. Assess ring-edge danger (current radius or predicted outward trajectory).
   if (isEdgeEmergency) {
     if (botState.decisionTimer > tuning.urgentInterval) {
       botState.decisionTimer = tuning.urgentInterval;
@@ -389,27 +420,7 @@ function runBotDecision(
     return { action: "idle" };
   }
 
-  // 3. Opportunistic belt grab when within reach and planted safely inside the ring.
-  if (botState.grabCheckTimer <= 0 && bot.grabCooldown <= 0) {
-    const grabbable = findGrabbableTarget(world, bot.id);
-    if (grabbable && grabbable.id === opponent.id) {
-      botState.grabCheckTimer = 0.22;
-      const plantedSafely = botDist < ringR * 0.64;
-      const hasWhipStamina = bot.stamina >= cfg.dashStaminaCost;
-      const oppVulnerable = oppDist >= ringR * 0.32;
-      if (plantedSafely && hasWhipStamina && oppVulnerable && botState.rng() < tuning.grabChance) {
-        const started = executors.grab(bot.id);
-        if (started) {
-          botState.spinDir = pickOutwardSpinDir(bot, opponent);
-          botState.decisionTimer = tuning.urgentInterval * 0.5;
-          botState.lastAction = "grab_start";
-          return { action: "grab_start" };
-        }
-      }
-    }
-  }
-
-  // 4. Offensive charge / flank push when decision timer is ready.
+  // 3. Offensive charge / flank push when decision timer is ready.
   if (botState.decisionTimer > 0) {
     botState.lastAction = "idle";
     return { action: "idle" };
@@ -503,8 +514,7 @@ export function stepBot(
 ): BotStepResult {
   return runBotDecision(world, botState, dt, {
     pull: (input) => applyPull(world, input),
-    grab: (id) => startGrab(world, id).started,
-    release: (id) => releaseGrab(world, id),
+    throwTarget: (input) => applyThrow(world, input),
   });
 }
 
@@ -517,14 +527,12 @@ export function stepMatchBot(
   dt: number = match.world.config.fixedDt,
 ): BotStepResult {
   if (!canAcceptMatchInput(match)) {
-    releaseMatchGrab(match, botState.botId);
     botState.lastAction = "idle";
     return { action: "idle" };
   }
 
   return runBotDecision(match.world, botState, dt, {
     pull: (input) => applyMatchPull(match, input),
-    grab: (id) => startMatchGrab(match, id).started,
-    release: (id) => releaseMatchGrab(match, id),
+    throwTarget: (input) => applyMatchThrow(match, input),
   });
 }

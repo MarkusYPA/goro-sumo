@@ -1,11 +1,6 @@
 import { sanitizeCustomization, type WrestlerCustomization } from "./customization";
 import type { MatchPhase, RoundResult } from "./match";
-import type {
-  Body,
-  CollisionEvent,
-  GrabBreakEvent,
-  Vec2,
-} from "./physics";
+import type { Body, CollisionEvent, Vec2 } from "./physics";
 
 export const ROOM_CODE_LENGTH = 4;
 /** Readable uppercase alphabet omitting visually ambiguous I and O. */
@@ -36,19 +31,9 @@ export interface SerializedBody {
   radius: number;
   stamina: number;
   dashCooldown: number;
-  grabCooldown: number;
+  throwCooldown: number;
+  thrownTimer: number;
   outOfRing: boolean;
-}
-
-export interface SerializedGrab {
-  id: string;
-  grabberId: string;
-  targetId: string;
-  grabberLocalAngle: number;
-  targetLocalAngle: number;
-  elapsed: number;
-  maxDuration: number;
-  tension: number;
 }
 
 export type RoomFxEvent =
@@ -61,9 +46,20 @@ export type RoomFxEvent =
       deltaVy: number;
       deltaAngularVelocity: number;
     }
+  | {
+      kind: "throw";
+      throwerId: string;
+      targetId: string;
+      strength: number;
+      leverFraction: number;
+      slipped: boolean;
+      targetDeltaVx: number;
+      targetDeltaVy: number;
+      targetDeltaAngularVelocity: number;
+      throwerDeltaVx: number;
+      throwerDeltaVy: number;
+    }
   | { kind: "collision"; event: CollisionEvent }
-  | { kind: "grab_start"; grabberId: string }
-  | { kind: "grab_break"; event: GrabBreakEvent }
   | { kind: "ring_out"; bodyId: string };
 
 export type ClientMessage =
@@ -78,8 +74,13 @@ export type ClientMessage =
       anchorOffset: Vec2;
       pullVector: Vec2;
     }
-  | { type: "grab_start" }
-  | { type: "grab_release" }
+  | {
+      type: "throw";
+      targetId: string;
+      anchorOffset: Vec2;
+      pullVector: Vec2;
+      slipped?: boolean;
+    }
   | { type: "rematch" }
   | { type: "ping"; clientTime: number };
 
@@ -110,7 +111,6 @@ export type ServerMessage =
       lastRoundResult: RoundResult | null;
       matchWinnerId: string | null;
       bodies: SerializedBody[];
-      grabs: SerializedGrab[];
     }
   | {
       type: "events";
@@ -218,11 +218,24 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       };
     }
 
-    case "grab_start":
-      return { type: "grab_start" };
-
-    case "grab_release":
-      return { type: "grab_release" };
+    case "throw": {
+      if (
+        typeof msg.targetId !== "string" ||
+        msg.targetId.length < 1 ||
+        msg.targetId.length > 32 ||
+        !isFiniteVec2(msg.anchorOffset) ||
+        !isFiniteVec2(msg.pullVector)
+      ) {
+        return null;
+      }
+      return {
+        type: "throw",
+        targetId: msg.targetId,
+        anchorOffset: { x: msg.anchorOffset.x, y: msg.anchorOffset.y },
+        pullVector: { x: msg.pullVector.x, y: msg.pullVector.y },
+        ...(msg.slipped === true ? { slipped: true } : {}),
+      };
+    }
 
     case "rematch":
       return { type: "rematch" };

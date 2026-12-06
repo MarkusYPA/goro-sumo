@@ -38,14 +38,16 @@ export interface Body {
   angularDamping: number;
   /** Static bodies never move or rotate (e.g., wooden teppo posts). */
   isStatic: boolean;
-  /** Current dash stamina in [0, 1]. */
+  /** Current stamina in [0, 1] shared by dashes and throws. */
   stamina: number;
   /** Seconds remaining before another dash pull is permitted. */
   dashCooldown: number;
-  /** Seconds remaining before another grab is permitted. */
-  grabCooldown: number;
-  /** Whether other wrestlers can latch onto this body's rim/belt. */
-  grabbable: boolean;
+  /** Seconds remaining before another throw is permitted. */
+  throwCooldown: number;
+  /** Whether other wrestlers can throw this body when within reach. */
+  throwable: boolean;
+  /** Seconds remaining of airborne throw lift/glide feel (0 when grounded). */
+  thrownTimer: number;
   /** True once body center exits the ring radius. */
   outOfRing: boolean;
 }
@@ -69,8 +71,9 @@ export interface CreateBodyOptions {
   isStatic?: boolean;
   stamina?: number;
   dashCooldown?: number;
-  grabCooldown?: number;
-  grabbable?: boolean;
+  throwCooldown?: number;
+  throwable?: boolean;
+  thrownTimer?: number;
 }
 
 export interface PhysicsConfig {
@@ -78,23 +81,23 @@ export interface PhysicsConfig {
   fixedDt: number;
   /** Dohyo ring radius in logical arena units. */
   ringRadius: number;
-  /** Pull length that produces 100% dash impulse. */
+  /** Pull length that produces 100% dash/throw impulse. */
   maxPullDistance: number;
-  /** Minimum pull length required to trigger a dash. */
+  /** Minimum pull length required to trigger a dash or throw. */
   minPullDistance: number;
-  /** Peak linear impulse at 100% pull on a center pull. */
+  /** Peak linear impulse at 100% pull on a center dash pull. */
   maxPullImpulse: number;
-  /** Multiplier on r x J torque to tune spin feel. */
+  /** Multiplier on r x J torque to tune dash spin feel. */
   torqueScale: number;
   /** Linear impulse trade-off at pure rim pull [0, 1) so center pulls charge fastest. */
   offCenterLinearPenalty: number;
-  /** Seconds between consecutive pulls. */
+  /** Seconds between consecutive dash pulls. */
   dashCooldownSeconds: number;
   /** Minimum stamina consumed by the shortest dash in [0, dashStaminaCost]. */
   minDashStaminaCost: number;
   /** Peak stamina consumed by a 100% full-power dash in [0, 1]. */
   dashStaminaCost: number;
-  /** Stamina regenerated per second. */
+  /** Stamina regenerated per second when neither dash nor throw is on cooldown. */
   staminaRegenPerSecond: number;
   /** Safety cap on linear speed (units / second). */
   maxLinearSpeed: number;
@@ -110,24 +113,34 @@ export interface PhysicsConfig {
   positionalCorrectionPercent: number;
   /** Allowed penetration slop to prevent jitter. */
   positionalCorrectionSlop: number;
-  /** Maximum rim-to-rim gap allowed to initiate a grab (logical units). */
-  grabReach: number;
-  /** Target rim-to-rim hand offset while holding a grab (logical units). */
-  grabRestLength: number;
-  /** Maximum hold duration in seconds before grip slips automatically. */
-  grabMaxDuration: number;
-  /** Cooldown in seconds after releasing or breaking a grab. */
-  grabCooldownSeconds: number;
-  /** Soft constraint harmonic frequency (Hz) governing grip tightness. */
-  grabFrequencyHz: number;
-  /** Soft constraint damping ratio (0..1+) preventing tether oscillation. */
-  grabDampingRatio: number;
-  /** Constraint tension force above which the grip snaps cleanly. */
-  grabBreakForce: number;
-  /** Anchor separation distance above which the grip snaps cleanly. */
-  grabBreakDistance: number;
-  /** Extra torque leverage when pulling off-center while holding a grab. */
-  grabThrowTorqueBoost: number;
+  /** Maximum rim-to-rim gap allowed to initiate and execute a full throw (logical units). */
+  throwReach: number;
+  /** Extended rim-to-rim grace cap for weak slipped throws when distance breaks mid-aim or across network latency. */
+  throwSlipMaxReach: number;
+  /** Peak linear impulse applied to the thrown target at 100% pull. */
+  maxThrowImpulse: number;
+  /** Fraction of the throw linear impulse applied in the opposite direction to the thrower. */
+  throwRecoilFraction: number;
+  /** Multiplier on r x J torque applied to the thrown target for spin throws. */
+  throwTorqueScale: number;
+  /** Subtle follow-through torso twist factor applied to the thrower. */
+  throwerTwistScale: number;
+  /** Seconds between consecutive throws. */
+  throwCooldownSeconds: number;
+  /** Minimum stamina consumed by the shortest throw in [0, throwStaminaCost]. */
+  minThrowStaminaCost: number;
+  /** Peak stamina consumed by a 100% full-power throw in [0, 1]. */
+  throwStaminaCost: number;
+  /** Reduced impulse multiplier when a throw slips because distance broke before release. */
+  throwSlipImpulseScale: number;
+  /** Reduced stamina cost multiplier on a slipped throw. */
+  throwSlipStaminaFraction: number;
+  /** Reduced throw cooldown multiplier on a slipped throw. */
+  throwSlipCooldownFraction: number;
+  /** Brief airborne heave duration (seconds) after a full throw. */
+  throwAirDuration: number;
+  /** Ground damping multiplier while a thrown wrestler is airborne. */
+  throwAirDragScale: number;
 }
 
 export const DEFAULT_PHYSICS_CONFIG: Readonly<PhysicsConfig> = Object.freeze({
@@ -149,66 +162,27 @@ export const DEFAULT_PHYSICS_CONFIG: Readonly<PhysicsConfig> = Object.freeze({
   collisionIterations: 2,
   positionalCorrectionPercent: 0.85,
   positionalCorrectionSlop: 0.01,
-  grabReach: 28,
-  grabRestLength: 6,
-  grabMaxDuration: 2.6,
-  grabCooldownSeconds: 0.4,
-  grabFrequencyHz: 7.5,
-  grabDampingRatio: 0.85,
-  grabBreakForce: 22000,
-  grabBreakDistance: 76,
-  grabThrowTorqueBoost: 2.2,
+  throwReach: 28,
+  throwSlipMaxReach: 64,
+  maxThrowImpulse: 445,
+  throwRecoilFraction: 0.42,
+  throwTorqueScale: 0.62,
+  throwerTwistScale: 0.24,
+  throwCooldownSeconds: 0.85,
+  minThrowStaminaCost: 0.12,
+  throwStaminaCost: 0.42,
+  throwSlipImpulseScale: 0.28,
+  throwSlipStaminaFraction: 0.45,
+  throwSlipCooldownFraction: 0.55,
+  throwAirDuration: 0.26,
+  throwAirDragScale: 0.7,
 });
-
-export interface GrabJoint {
-  id: string;
-  grabberId: string;
-  targetId: string;
-  /** Local angle on grabber's rim (radians relative to grabber.angle). */
-  grabberLocalAngle: number;
-  /** Local angle on target's rim (radians relative to target.angle). */
-  targetLocalAngle: number;
-  /** Seconds held so far. */
-  elapsed: number;
-  /** Maximum hold duration in seconds. */
-  maxDuration: number;
-  /** Latest constraint tension force (units/s^2 * mass) for UI feedback. */
-  tension: number;
-}
-
-export type GrabStartRejectReason =
-  | "grabber_not_found"
-  | "static_grabber"
-  | "out_of_ring"
-  | "cooldown"
-  | "already_grabbing"
-  | "no_target_in_reach";
-
-export interface GrabStartResult {
-  started: boolean;
-  reason?: GrabStartRejectReason;
-  grab?: GrabJoint;
-}
-
-export type GrabBreakReason =
-  | "timeout"
-  | "force_break"
-  | "ring_out"
-  | "missing_body";
-
-export interface GrabBreakEvent {
-  grabId: string;
-  grabberId: string;
-  targetId: string;
-  reason: GrabBreakReason;
-}
 
 export interface WorldState {
   tick: number;
   time: number;
   config: PhysicsConfig;
   bodies: Body[];
-  grabs: GrabJoint[];
 }
 
 export interface PullInput {
@@ -252,6 +226,66 @@ export interface PullResult {
   deltaAngularVelocity: number;
 }
 
+export interface ThrowInput {
+  /** ID of the wrestler executing the throw. */
+  throwerId: string;
+  /** ID of the nearby opponent/dummy being thrown. */
+  targetId: string;
+  /**
+   * World-space offset from the target's center to the pull anchor point.
+   * Clamped inside the target's radius.
+   */
+  anchorOffset: Vec2;
+  /**
+   * Direct-pull displacement vector in logical arena units (dragEnd - dragStart).
+   * Target is thrown in this direction; thrower receives a smaller opposite recoil.
+   */
+  pullVector: Vec2;
+  /**
+   * True when the throw broke out of allowed reach mid-aim and fires as a weak
+   * glancing tug in the aimed direction.
+   */
+  slipped?: boolean;
+}
+
+export type ThrowRejectReason =
+  | "thrower_not_found"
+  | "target_not_found"
+  | "same_body"
+  | "static_body"
+  | "not_throwable"
+  | "out_of_ring"
+  | "out_of_reach"
+  | "cooldown"
+  | "insufficient_stamina"
+  | "below_threshold";
+
+export interface ThrowResult {
+  applied: boolean;
+  /** True when executed as a weak slipped tug after distance broke mid-aim. */
+  slipped: boolean;
+  reason?: ThrowRejectReason;
+  clampedAnchor: Vec2;
+  clampedPull: Vec2;
+  /** Normalized pull magnitude in [0, 1]. */
+  strength: number;
+  /** Stamina consumed by the thrower. */
+  staminaCost: number;
+  /** Normalized perpendicular lever arm on target in [0, 1]. */
+  leverFraction: number;
+  /** Rim-to-rim gap between thrower and target at evaluation time. */
+  rimGap: number;
+  targetLinearImpulse: Vec2;
+  targetAngularImpulse: number;
+  targetDeltaVx: number;
+  targetDeltaVy: number;
+  targetDeltaAngularVelocity: number;
+  throwerRecoilImpulse: Vec2;
+  throwerDeltaVx: number;
+  throwerDeltaVy: number;
+  throwerDeltaAngularVelocity: number;
+}
+
 export interface CollisionEvent {
   bodyAId: string;
   bodyBId: string;
@@ -272,7 +306,6 @@ export interface StepResult {
   tick: number;
   collisions: CollisionEvent[];
   ringOuts: RingOutEvent[];
-  grabBreaks: GrabBreakEvent[];
 }
 
 const EPSILON = 1e-9;
@@ -348,8 +381,9 @@ export function createBody(
     isStatic,
     stamina: clamp(options.stamina ?? 1, 0, 1),
     dashCooldown: Math.max(options.dashCooldown ?? 0, 0),
-    grabCooldown: Math.max(options.grabCooldown ?? 0, 0),
-    grabbable: options.grabbable ?? true,
+    throwCooldown: Math.max(options.throwCooldown ?? 0, 0),
+    throwable: options.throwable ?? !isStatic,
+    thrownTimer: isStatic ? 0 : Math.max(options.thrownTimer ?? 0, 0),
     outOfRing: isOutOfRing(x, y, ringRadius),
   };
 }
@@ -374,7 +408,6 @@ export function createWorld(
       ...b,
       outOfRing: isOutOfRing(b.x, b.y, config.ringRadius),
     })),
-    grabs: [],
   };
 }
 
@@ -387,7 +420,6 @@ export function cloneWorld(world: WorldState): WorldState {
     time: world.time,
     config: { ...world.config },
     bodies: world.bodies.map((b) => ({ ...b })),
-    grabs: world.grabs.map((g) => ({ ...g })),
   };
 }
 
@@ -396,134 +428,72 @@ export function findBody(world: WorldState, id: string): Body | undefined {
 }
 
 /**
- * Compute world-space coordinates of a body's rim anchor (optionally offset outward by `extraRadius`).
+ * Compute rim-to-rim gap between two circular bodies (negative when overlapping).
  */
-export function getGrabAnchorWorld(
-  body: Body,
-  localAngle: number,
-  extraRadius: number = 0,
-): Vec2 {
-  const worldAngle = body.angle + localAngle;
-  const dist = body.radius + extraRadius;
-  return {
-    x: body.x + Math.cos(worldAngle) * dist,
-    y: body.y + Math.sin(worldAngle) * dist,
-  };
+export function getRimGap(a: Body, b: Body): number {
+  return Math.hypot(b.x - a.x, b.y - a.y) - (a.radius + b.radius);
 }
 
 /**
- * Find the active grab held by a given grabber, if any.
+ * Returns true if `thrower` is close enough to throw `target` within `reach`.
  */
-export function getActiveGrab(
-  world: WorldState,
-  grabberId: string,
-): GrabJoint | undefined {
-  return world.grabs.find((g) => g.grabberId === grabberId);
+export function isWithinThrowReach(
+  thrower: Body,
+  target: Body,
+  reach: number = DEFAULT_PHYSICS_CONFIG.throwReach,
+): boolean {
+  if (thrower.id === target.id) return false;
+  if (thrower.isStatic || thrower.outOfRing) return false;
+  if (target.isStatic || !target.throwable || target.outOfRing) return false;
+  return getRimGap(thrower, target) <= reach;
 }
 
 /**
- * Find the nearest grabbable target currently within `config.grabReach` rim-to-rim distance.
+ * Find all throwable dynamic targets currently within `config.throwReach` rim-to-rim distance,
+ * ordered nearest-first.
  */
-export function findGrabbableTarget(
+export function findThrowableTargets(
   world: WorldState,
-  grabberId: string,
-  preferredTargetId?: string,
-): Body | null {
-  const grabber = findBody(world, grabberId);
-  if (!grabber || grabber.isStatic || grabber.outOfRing) {
-    return null;
+  throwerId: string,
+): Body[] {
+  const thrower = findBody(world, throwerId);
+  if (!thrower || thrower.isStatic || thrower.outOfRing) {
+    return [];
   }
 
-  let best: Body | null = null;
-  let bestGap = Infinity;
-
+  const matches: Array<{ body: Body; gap: number }> = [];
   for (let i = 0; i < world.bodies.length; i++) {
     const candidate = world.bodies[i];
-    if (candidate.id === grabberId) continue;
-    if (!candidate.grabbable || candidate.outOfRing) continue;
-    if (preferredTargetId && candidate.id !== preferredTargetId) continue;
+    if (candidate.id === throwerId) continue;
+    if (candidate.isStatic || !candidate.throwable || candidate.outOfRing) continue;
 
-    const dist = Math.hypot(candidate.x - grabber.x, candidate.y - grabber.y);
-    const rimGap = dist - (grabber.radius + candidate.radius);
-    if (rimGap <= world.config.grabReach && rimGap < bestGap) {
-      bestGap = rimGap;
-      best = candidate;
+    const gap = getRimGap(thrower, candidate);
+    if (gap <= world.config.throwReach) {
+      matches.push({ body: candidate, gap });
     }
   }
 
-  return best;
+  matches.sort((a, b) => a.gap - b.gap);
+  return matches.map((m) => m.body);
 }
 
 /**
- * Latch a grabber onto the nearest grabbable target within reach.
+ * Find the nearest throwable target currently within `config.throwReach` rim-to-rim distance.
  */
-export function startGrab(
+export function findThrowableTarget(
   world: WorldState,
-  grabberId: string,
+  throwerId: string,
   preferredTargetId?: string,
-): GrabStartResult {
-  const grabber = findBody(world, grabberId);
-  if (!grabber) {
-    return { started: false, reason: "grabber_not_found" };
+): Body | null {
+  const targets = findThrowableTargets(world, throwerId);
+  if (preferredTargetId) {
+    return targets.find((b) => b.id === preferredTargetId) ?? null;
   }
-  if (grabber.isStatic) {
-    return { started: false, reason: "static_grabber" };
-  }
-  if (grabber.outOfRing) {
-    return { started: false, reason: "out_of_ring" };
-  }
-  if (getActiveGrab(world, grabberId)) {
-    return { started: false, reason: "already_grabbing" };
-  }
-  if (grabber.grabCooldown > 0) {
-    return { started: false, reason: "cooldown" };
-  }
-
-  const target = findGrabbableTarget(world, grabberId, preferredTargetId);
-  if (!target) {
-    return { started: false, reason: "no_target_in_reach" };
-  }
-
-  const dx = target.x - grabber.x;
-  const dy = target.y - grabber.y;
-  const angleToTarget = dx * dx + dy * dy <= EPSILON ? grabber.angle : Math.atan2(dy, dx);
-  const angleToGrabber = normalizeAngle(angleToTarget + Math.PI);
-
-  const grab: GrabJoint = {
-    id: `${grabber.id}->${target.id}@${world.tick}`,
-    grabberId: grabber.id,
-    targetId: target.id,
-    grabberLocalAngle: normalizeAngle(angleToTarget - grabber.angle),
-    targetLocalAngle: normalizeAngle(angleToGrabber - target.angle),
-    elapsed: 0,
-    maxDuration: world.config.grabMaxDuration,
-    tension: 0,
-  };
-
-  world.grabs.push(grab);
-  return { started: true, grab };
+  return targets[0] ?? null;
 }
 
 /**
- * Voluntarily release an active grab, preserving tangential velocity for spin-throws.
- */
-export function releaseGrab(world: WorldState, grabberId: string): boolean {
-  const idx = world.grabs.findIndex((g) => g.grabberId === grabberId);
-  if (idx === -1) return false;
-
-  world.grabs.splice(idx, 1);
-  const grabber = findBody(world, grabberId);
-  if (grabber && !grabber.isStatic) {
-    grabber.grabCooldown = Math.max(
-      grabber.grabCooldown,
-      world.config.grabCooldownSeconds,
-    );
-  }
-  return true;
-}
-
-/**
- * Compute proportional stamina cost for a pull of normalized strength in [0, 1].
+ * Compute proportional stamina cost for a dash pull of normalized strength in [0, 1].
  */
 export function computeDashStaminaCost(
   strength: number,
@@ -535,7 +505,21 @@ export function computeDashStaminaCost(
 }
 
 /**
- * Compute the exact impulse & torque that a direct-pull would apply to a body,
+ * Compute proportional stamina cost for a throw of normalized strength in [0, 1].
+ */
+export function computeThrowStaminaCost(
+  strength: number,
+  config: PhysicsConfig = DEFAULT_PHYSICS_CONFIG,
+  slipped: boolean = false,
+): number {
+  const s = clamp(strength, 0, 1);
+  const minCost = clamp(config.minThrowStaminaCost, 0, config.throwStaminaCost);
+  const fullCost = minCost + (config.throwStaminaCost - minCost) * s;
+  return slipped ? fullCost * clamp(config.throwSlipStaminaFraction, 0, 1) : fullCost;
+}
+
+/**
+ * Compute the exact impulse & torque that a direct-pull dash would apply to a body,
  * without mutating state. Used both by `applyPull` and by the client aiming UI.
  */
 export function computePullPreview(
@@ -543,7 +527,6 @@ export function computePullPreview(
   anchorOffset: Vec2,
   pullVector: Vec2,
   config: PhysicsConfig = DEFAULT_PHYSICS_CONFIG,
-  isGrabbing: boolean = false,
 ): PullResult {
   const clampedAnchor = clampVector(anchorOffset, body.radius);
   const pullLen = Math.hypot(pullVector.x, pullVector.y);
@@ -591,12 +574,10 @@ export function computePullPreview(
     y: dirY * baseImpulseMag * linearScale,
   };
 
-  // Rotational impulse tau = (r x J_base) * torqueScale (boosted while planting feet for a grab throw)
   const rawTorque =
     clampedAnchor.x * (dirY * baseImpulseMag) -
     clampedAnchor.y * (dirX * baseImpulseMag);
-  const torqueBoost = isGrabbing ? config.grabThrowTorqueBoost : 1;
-  const angularImpulse = rawTorque * config.torqueScale * torqueBoost;
+  const angularImpulse = rawTorque * config.torqueScale;
 
   const deltaVx = linearImpulse.x / body.mass;
   const deltaVy = linearImpulse.y / body.mass;
@@ -673,13 +654,11 @@ export function applyPull(world: WorldState, input: PullInput): PullResult {
     };
   }
 
-  const isGrabbing = Boolean(getActiveGrab(world, body.id));
   const preview = computePullPreview(
     body,
     input.anchorOffset,
     input.pullVector,
     world.config,
-    isGrabbing,
   );
   if (!preview.applied) {
     return preview;
@@ -692,6 +671,225 @@ export function applyPull(world: WorldState, input: PullInput): PullResult {
 
   body.stamina = clamp(body.stamina - preview.staminaCost, 0, 1);
   body.dashCooldown = world.config.dashCooldownSeconds;
+
+  return preview;
+}
+
+/**
+ * Compute the exact throw impulse on the target and opposite recoil on the thrower,
+ * without mutating state. Used both by `applyThrow` and by the client aiming UI.
+ */
+export function computeThrowPreview(
+  thrower: Body,
+  target: Body,
+  anchorOffset: Vec2,
+  pullVector: Vec2,
+  config: PhysicsConfig = DEFAULT_PHYSICS_CONFIG,
+  options: { slipped?: boolean; allowSlipFallback?: boolean } = {},
+): ThrowResult {
+  const clampedAnchor = clampVector(anchorOffset, target.radius);
+  const pullLen = Math.hypot(pullVector.x, pullVector.y);
+  const clampedPull = clampVector(pullVector, config.maxPullDistance);
+  const rimGap = getRimGap(thrower, target);
+
+  const empty: ThrowResult = {
+    applied: false,
+    slipped: Boolean(options.slipped),
+    clampedAnchor,
+    clampedPull,
+    strength: 0,
+    staminaCost: 0,
+    leverFraction: 0,
+    rimGap,
+    targetLinearImpulse: { x: 0, y: 0 },
+    targetAngularImpulse: 0,
+    targetDeltaVx: 0,
+    targetDeltaVy: 0,
+    targetDeltaAngularVelocity: 0,
+    throwerRecoilImpulse: { x: 0, y: 0 },
+    throwerDeltaVx: 0,
+    throwerDeltaVy: 0,
+    throwerDeltaAngularVelocity: 0,
+  };
+
+  if (thrower.id === target.id) {
+    return { ...empty, reason: "same_body" };
+  }
+  if (thrower.isStatic || target.isStatic) {
+    return { ...empty, reason: "static_body" };
+  }
+  if (!target.throwable) {
+    return { ...empty, reason: "not_throwable" };
+  }
+  if (thrower.outOfRing || target.outOfRing) {
+    return { ...empty, reason: "out_of_ring" };
+  }
+
+  let effectiveSlipped = Boolean(options.slipped);
+  if (effectiveSlipped) {
+    if (rimGap > config.throwSlipMaxReach) {
+      return { ...empty, slipped: true, reason: "out_of_reach" };
+    }
+  } else if (rimGap > config.throwReach) {
+    if (options.allowSlipFallback && rimGap <= config.throwSlipMaxReach) {
+      effectiveSlipped = true;
+    } else {
+      return { ...empty, slipped: false, reason: "out_of_reach" };
+    }
+  }
+
+  if (pullLen < config.minPullDistance) {
+    return { ...empty, slipped: effectiveSlipped, reason: "below_threshold" };
+  }
+
+  const clampedLen = Math.min(pullLen, config.maxPullDistance);
+  const strength = clampedLen / config.maxPullDistance;
+  const staminaCost = computeThrowStaminaCost(strength, config, effectiveSlipped);
+  const dirX = pullVector.x / pullLen;
+  const dirY = pullVector.y / pullLen;
+
+  const perpLever = clampedAnchor.x * dirY - clampedAnchor.y * dirX;
+  const leverFraction = clamp(
+    Math.abs(perpLever) / Math.max(target.radius, EPSILON),
+    0,
+    1,
+  );
+
+  const slipScale = effectiveSlipped ? clamp(config.throwSlipImpulseScale, 0.05, 1) : 1;
+  const baseImpulseMag = strength * config.maxThrowImpulse * slipScale;
+  const linearScale = 1 - clamp(config.offCenterLinearPenalty, 0, 0.9) * leverFraction;
+
+  const targetLinearImpulse: Vec2 = {
+    x: dirX * baseImpulseMag * linearScale,
+    y: dirY * baseImpulseMag * linearScale,
+  };
+  const rawTorque =
+    clampedAnchor.x * (dirY * baseImpulseMag) -
+    clampedAnchor.y * (dirX * baseImpulseMag);
+  const targetAngularImpulse = rawTorque * config.throwTorqueScale;
+
+  // Smaller opposite linear reaction force on the thrower
+  const recoilFrac = clamp(config.throwRecoilFraction, 0, 1);
+  const throwerRecoilImpulse: Vec2 = {
+    x: -targetLinearImpulse.x * recoilFrac,
+    y: -targetLinearImpulse.y * recoilFrac,
+  };
+
+  // Subtle hip-toss follow-through rotation on the thrower in the throw direction
+  const toTX = target.x - thrower.x;
+  const toTY = target.y - thrower.y;
+  const toTLen = Math.hypot(toTX, toTY);
+  const twistCross = toTLen > EPSILON ? (toTX * dirY - toTY * dirX) / toTLen : 0;
+  const throwerAngularImpulse =
+    twistCross * thrower.radius * baseImpulseMag * config.throwerTwistScale;
+
+  const targetDeltaVx = targetLinearImpulse.x / target.mass;
+  const targetDeltaVy = targetLinearImpulse.y / target.mass;
+  const targetDeltaAngularVelocity = targetAngularImpulse / target.inertia;
+
+  const throwerDeltaVx = throwerRecoilImpulse.x / thrower.mass;
+  const throwerDeltaVy = throwerRecoilImpulse.y / thrower.mass;
+  const throwerDeltaAngularVelocity = throwerAngularImpulse / thrower.inertia;
+
+  const populated: ThrowResult = {
+    applied: true,
+    slipped: effectiveSlipped,
+    clampedAnchor,
+    clampedPull,
+    strength,
+    staminaCost,
+    leverFraction,
+    rimGap,
+    targetLinearImpulse,
+    targetAngularImpulse,
+    targetDeltaVx,
+    targetDeltaVy,
+    targetDeltaAngularVelocity,
+    throwerRecoilImpulse,
+    throwerDeltaVx,
+    throwerDeltaVy,
+    throwerDeltaAngularVelocity,
+  };
+
+  if (thrower.throwCooldown > 0) {
+    return { ...populated, applied: false, reason: "cooldown" };
+  }
+
+  if (thrower.stamina + EPSILON < staminaCost) {
+    return { ...populated, applied: false, reason: "insufficient_stamina" };
+  }
+
+  return populated;
+}
+
+/**
+ * Execute a throw on a nearby target, applying full throw impulse + spin to the target
+ * and a smaller opposite recoil + hip-twist to the thrower. If the distance broke just
+ * beyond `throwReach` (or `input.slipped` is set), fires a weak glancing slipped throw.
+ */
+export function applyThrow(world: WorldState, input: ThrowInput): ThrowResult {
+  const thrower = findBody(world, input.throwerId);
+  const target = findBody(world, input.targetId);
+
+  const emptyBase: ThrowResult = {
+    applied: false,
+    slipped: Boolean(input.slipped),
+    clampedAnchor: { x: 0, y: 0 },
+    clampedPull: { x: 0, y: 0 },
+    strength: 0,
+    staminaCost: 0,
+    leverFraction: 0,
+    rimGap: Infinity,
+    targetLinearImpulse: { x: 0, y: 0 },
+    targetAngularImpulse: 0,
+    targetDeltaVx: 0,
+    targetDeltaVy: 0,
+    targetDeltaAngularVelocity: 0,
+    throwerRecoilImpulse: { x: 0, y: 0 },
+    throwerDeltaVx: 0,
+    throwerDeltaVy: 0,
+    throwerDeltaAngularVelocity: 0,
+  };
+
+  if (!thrower) {
+    return { ...emptyBase, reason: "thrower_not_found" };
+  }
+  if (!target) {
+    return { ...emptyBase, reason: "target_not_found" };
+  }
+
+  const preview = computeThrowPreview(
+    thrower,
+    target,
+    input.anchorOffset,
+    input.pullVector,
+    world.config,
+    {
+      slipped: input.slipped,
+      allowSlipFallback: true,
+    },
+  );
+  if (!preview.applied) {
+    return preview;
+  }
+
+  target.vx += preview.targetDeltaVx;
+  target.vy += preview.targetDeltaVy;
+  target.angularVelocity += preview.targetDeltaAngularVelocity;
+  if (!preview.slipped) {
+    target.thrownTimer = Math.max(target.thrownTimer, world.config.throwAirDuration);
+  }
+  clampBodySpeeds(target, world.config);
+
+  thrower.vx += preview.throwerDeltaVx;
+  thrower.vy += preview.throwerDeltaVy;
+  thrower.angularVelocity += preview.throwerDeltaAngularVelocity;
+  clampBodySpeeds(thrower, world.config);
+
+  thrower.stamina = clamp(thrower.stamina - preview.staminaCost, 0, 1);
+  thrower.throwCooldown =
+    world.config.throwCooldownSeconds *
+    (preview.slipped ? world.config.throwSlipCooldownFraction : 1);
 
   return preview;
 }
@@ -835,169 +1033,6 @@ function resolveCircleCollision(
   }
 }
 
-function solveGrabConstraints(
-  world: WorldState,
-  dt: number,
-  grabBreaks: GrabBreakEvent[],
-): void {
-  if (world.grabs.length === 0) return;
-
-  const { config } = world;
-  const omega = Math.PI * 2 * Math.max(config.grabFrequencyHz, 0.5);
-  const damping = 2 * Math.max(config.grabDampingRatio, 0.1) * omega;
-  const stiffness = omega * omega;
-  const denomSoft = damping + dt * stiffness;
-  const beta = (dt * stiffness) / denomSoft;
-  const gammaRel = 1 / (dt * denomSoft);
-
-  const remaining: GrabJoint[] = [];
-
-  for (let i = 0; i < world.grabs.length; i++) {
-    const grab = world.grabs[i];
-    const grabber = findBody(world, grab.grabberId);
-    const target = findBody(world, grab.targetId);
-
-    if (!grabber || !target || (grabber.isStatic && target.isStatic)) {
-      grabBreaks.push({
-        grabId: grab.id,
-        grabberId: grab.grabberId,
-        targetId: grab.targetId,
-        reason: "missing_body",
-      });
-      continue;
-    }
-
-    if (grabber.outOfRing || target.outOfRing) {
-      if (!grabber.isStatic) {
-        grabber.grabCooldown = Math.max(
-          grabber.grabCooldown,
-          config.grabCooldownSeconds,
-        );
-      }
-      grabBreaks.push({
-        grabId: grab.id,
-        grabberId: grab.grabberId,
-        targetId: grab.targetId,
-        reason: "ring_out",
-      });
-      continue;
-    }
-
-    grab.elapsed += dt;
-    if (grab.elapsed >= grab.maxDuration) {
-      grabber.grabCooldown = Math.max(
-        grabber.grabCooldown,
-        config.grabCooldownSeconds,
-      );
-      grabBreaks.push({
-        grabId: grab.id,
-        grabberId: grab.grabberId,
-        targetId: grab.targetId,
-        reason: "timeout",
-      });
-      continue;
-    }
-
-    const handWorld = getGrabAnchorWorld(
-      grabber,
-      grab.grabberLocalAngle,
-      config.grabRestLength,
-    );
-    const targetWorld = getGrabAnchorWorld(target, grab.targetLocalAngle, 0);
-
-    // Grabber whips from its rim; belt force pulls near target's torso (center of mass)
-    // so spinning throws sling the opponent's body instead of merely spinning them in place.
-    const rAx = handWorld.x - grabber.x;
-    const rAy = handWorld.y - grabber.y;
-    const targetTorsoLever = 0.2;
-    const rBx = (targetWorld.x - target.x) * targetTorsoLever;
-    const rBy = (targetWorld.y - target.y) * targetTorsoLever;
-
-    const errX = targetWorld.x - handWorld.x;
-    const errY = targetWorld.y - handWorld.y;
-    const stretch = Math.hypot(errX, errY);
-
-    if (stretch > config.grabBreakDistance) {
-      grabber.grabCooldown = Math.max(
-        grabber.grabCooldown,
-        config.grabCooldownSeconds,
-      );
-      grabBreaks.push({
-        grabId: grab.id,
-        grabberId: grab.grabberId,
-        targetId: grab.targetId,
-        reason: "force_break",
-      });
-      continue;
-    }
-
-    const invMassA = grabber.isStatic ? 0 : 1 / grabber.mass;
-    const invMassB = target.isStatic ? 0 : 1 / target.mass;
-    const invMassSum = invMassA + invMassB;
-    const invInertiaA = grabber.isStatic ? 0 : 1 / grabber.inertia;
-    const invInertiaB = target.isStatic ? 0 : 1 / target.inertia;
-
-    // 2x2 effective mass matrix K with dimensionless soft-constraint compliance.
-    const gamma = gammaRel * invMassSum;
-    const kxx = invMassSum + invInertiaA * rAy * rAy + invInertiaB * rBy * rBy + gamma;
-    const kyy = invMassSum + invInertiaA * rAx * rAx + invInertiaB * rBx * rBx + gamma;
-    const kxy = -invInertiaA * rAx * rAy - invInertiaB * rBx * rBy;
-    const det = kxx * kyy - kxy * kxy;
-
-    if (det <= EPSILON) {
-      remaining.push(grab);
-      continue;
-    }
-
-    const vAx = grabber.vx - grabber.angularVelocity * rAy;
-    const vAy = grabber.vy + grabber.angularVelocity * rAx;
-    const vBx = target.vx - target.angularVelocity * rBy;
-    const vBy = target.vy + target.angularVelocity * rBx;
-
-    const rvx = vBx - vAx;
-    const rvy = vBy - vAy;
-
-    const rhsX = -(rvx + (beta / dt) * errX);
-    const rhsY = -(rvy + (beta / dt) * errY);
-
-    const jx = (kyy * rhsX - kxy * rhsY) / det;
-    const jy = (-kxy * rhsX + kxx * rhsY) / det;
-    const tension = Math.hypot(jx, jy) / dt;
-    grab.tension = tension;
-
-    if (tension > config.grabBreakForce) {
-      grabber.grabCooldown = Math.max(
-        grabber.grabCooldown,
-        config.grabCooldownSeconds,
-      );
-      grabBreaks.push({
-        grabId: grab.id,
-        grabberId: grab.grabberId,
-        targetId: grab.targetId,
-        reason: "force_break",
-      });
-      continue;
-    }
-
-    if (!grabber.isStatic) {
-      grabber.vx -= jx * invMassA;
-      grabber.vy -= jy * invMassA;
-      grabber.angularVelocity -= (rAx * jy - rAy * jx) * invInertiaA;
-      clampBodySpeeds(grabber, config);
-    }
-    if (!target.isStatic) {
-      target.vx += jx * invMassB;
-      target.vy += jy * invMassB;
-      target.angularVelocity += (rBx * jy - rBy * jx) * invInertiaB;
-      clampBodySpeeds(target, config);
-    }
-
-    remaining.push(grab);
-  }
-
-  world.grabs = remaining;
-}
-
 /**
  * Advance the physics world by a fixed timestep `dt` (in seconds).
  * Mutates `world` in place for zero-allocation 60Hz execution and returns events.
@@ -1007,36 +1042,32 @@ export function stepWorld(
   dt: number = world.config.fixedDt,
 ): StepResult {
   if (dt <= 0) {
-    return { tick: world.tick, collisions: [], ringOuts: [], grabBreaks: [] };
+    return { tick: world.tick, collisions: [], ringOuts: [] };
   }
 
   const { config, bodies } = world;
   const collisions: CollisionEvent[] = [];
   const ringOuts: RingOutEvent[] = [];
-  const grabBreaks: GrabBreakEvent[] = [];
 
-  // Bodies currently being hoisted/swung by a belt grab experience reduced ground drag.
-  let grabbedTargetIds: Set<string> | null = null;
-  if (world.grabs.length > 0) {
-    grabbedTargetIds = new Set<string>();
-    for (let i = 0; i < world.grabs.length; i++) {
-      grabbedTargetIds.add(world.grabs[i].targetId);
-    }
-  }
-
-  // 1. Update cooldowns, stamina, integrate motion, and apply clay damping.
+  // 1. Update cooldowns, stamina, airborne throw timer, integrate motion, and apply clay damping.
   for (let i = 0; i < bodies.length; i++) {
     const body = bodies[i];
     if (body.isStatic) continue;
 
     if (body.dashCooldown > 0) {
       body.dashCooldown = Math.max(0, body.dashCooldown - dt);
-    } else if (body.stamina < 1) {
-      // Stamina pauses during the post-dash load cooldown so rapid dashes visibly drain the dial.
+    }
+    if (body.throwCooldown > 0) {
+      body.throwCooldown = Math.max(0, body.throwCooldown - dt);
+    }
+    if (body.dashCooldown <= 0 && body.throwCooldown <= 0 && body.stamina < 1) {
+      // Stamina pauses during active dash/throw cooldowns so rapid actions visibly drain the dial.
       body.stamina = Math.min(1, body.stamina + config.staminaRegenPerSecond * dt);
     }
-    if (body.grabCooldown > 0) {
-      body.grabCooldown = Math.max(0, body.grabCooldown - dt);
+
+    const dragScale = body.thrownTimer > 0 ? config.throwAirDragScale : 1;
+    if (body.thrownTimer > 0) {
+      body.thrownTimer = Math.max(0, body.thrownTimer - dt);
     }
 
     body.x += body.vx * dt;
@@ -1044,7 +1075,6 @@ export function stepWorld(
     body.angle = normalizeAngle(body.angle + body.angularVelocity * dt);
 
     // Exponential damping is stable across timesteps.
-    const dragScale = grabbedTargetIds?.has(body.id) ? 0.45 : 1;
     const linDecay = Math.exp(-body.linearDamping * dragScale * dt);
     const angDecay = Math.exp(-body.angularDamping * dragScale * dt);
     body.vx *= linDecay;
@@ -1061,10 +1091,7 @@ export function stepWorld(
     }
   }
 
-  // 2. Solve active grab constraints (belt-throw joints, timers, break thresholds).
-  solveGrabConstraints(world, dt, grabBreaks);
-
-  // 3. Resolve circle-circle collisions (multiple passes for pileup stability).
+  // 2. Resolve circle-circle collisions (multiple passes for pileup stability).
   const iterations = Math.max(1, Math.floor(config.collisionIterations));
   for (let iter = 0; iter < iterations; iter++) {
     const recordEvent = iter === 0;
@@ -1075,7 +1102,7 @@ export function stepWorld(
     }
   }
 
-  // 4. Detect newly crossed ring-outs and release any grabs involving ringed-out bodies.
+  // 3. Detect newly crossed ring-outs.
   for (let i = 0; i < bodies.length; i++) {
     const body = bodies[i];
     const nowOut = isOutOfRing(body.x, body.y, config.ringRadius);
@@ -1085,26 +1112,6 @@ export function stepWorld(
     body.outOfRing = nowOut;
   }
 
-  if (ringOuts.length > 0 && world.grabs.length > 0) {
-    world.grabs = world.grabs.filter((grab) => {
-      const g = findBody(world, grab.grabberId);
-      const t = findBody(world, grab.targetId);
-      if (g?.outOfRing || t?.outOfRing) {
-        if (g && !g.isStatic) {
-          g.grabCooldown = Math.max(g.grabCooldown, config.grabCooldownSeconds);
-        }
-        grabBreaks.push({
-          grabId: grab.id,
-          grabberId: grab.grabberId,
-          targetId: grab.targetId,
-          reason: "ring_out",
-        });
-        return false;
-      }
-      return true;
-    });
-  }
-
   world.tick += 1;
   world.time += dt;
 
@@ -1112,6 +1119,5 @@ export function stepWorld(
     tick: world.tick,
     collisions,
     ringOuts,
-    grabBreaks,
   };
 }

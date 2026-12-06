@@ -1,17 +1,17 @@
 import { START_OFFSET } from "./constants";
 import {
   applyPull,
+  applyThrow,
   createBody,
   createWorld,
   findBody,
-  releaseGrab,
-  startGrab,
   stepWorld,
-  type GrabStartResult,
   type PhysicsConfig,
   type PullInput,
   type PullResult,
   type StepResult,
+  type ThrowInput,
+  type ThrowResult,
   type WorldState,
 } from "./physics";
 
@@ -82,10 +82,6 @@ export interface MatchStepResult {
   roundFinished: RoundResult | null;
   matchFinished: boolean;
 }
-
-export type MatchGrabStartResult =
-  | GrabStartResult
-  | { started: false; reason: "match_not_playing" };
 
 /**
  * Create a clean, symmetric 1v1 sumo world with both wrestlers on the shikiri-sen marks.
@@ -192,23 +188,14 @@ export function applyMatchPull(
 }
 
 /**
- * Guarded belt-grab helper that enforces match phase input locking.
+ * Guarded direct-throw helper that enforces match phase input locking.
  */
-export function startMatchGrab(
+export function applyMatchThrow(
   match: MatchState,
-  grabberId: string,
-): MatchGrabStartResult {
-  if (!canAcceptMatchInput(match)) {
-    return { started: false, reason: "match_not_playing" };
-  }
-  return startGrab(match.world, grabberId);
-}
-
-/**
- * Release any active belt grab held by `grabberId`.
- */
-export function releaseMatchGrab(match: MatchState, grabberId: string): boolean {
-  return releaseGrab(match.world, grabberId);
+  input: ThrowInput,
+): ThrowResult | null {
+  if (!canAcceptMatchInput(match)) return null;
+  return applyThrow(match.world, input);
 }
 
 /**

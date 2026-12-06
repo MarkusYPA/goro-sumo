@@ -51,9 +51,24 @@ describe("multiplayer protocol & room code helpers", () => {
       pullVector: { x: 80, y: 0 },
     });
 
-    expect(parseClientMessage(JSON.stringify({ type: "grab_start" }))).toEqual({
-      type: "grab_start",
+    expect(
+      parseClientMessage(
+        JSON.stringify({
+          type: "throw",
+          targetId: "p2",
+          anchorOffset: { x: 8, y: 0 },
+          pullVector: { x: 110, y: -20 },
+          slipped: true,
+        }),
+      ),
+    ).toEqual({
+      type: "throw",
+      targetId: "p2",
+      anchorOffset: { x: 8, y: 0 },
+      pullVector: { x: 110, y: -20 },
+      slipped: true,
     });
+    expect(parseClientMessage(JSON.stringify({ type: "grab_start" }))).toBeNull();
     expect(parseClientMessage(JSON.stringify({ type: "rematch" }))).toEqual({
       type: "rematch",
     });
@@ -128,7 +143,7 @@ describe("authoritative RoomEngine lifecycle", () => {
     });
     expect(engine.getBody("p1")!.vx).toBe(0);
 
-    // Finish countdown -> pulls now work
+    // Finish countdown -> pulls and close-range throws now work
     stepEngineSeconds(engine, 0.35);
     expect(engine.match.phase).toBe("playing");
     engine.handleClientMessage("p1", {
@@ -137,6 +152,27 @@ describe("authoritative RoomEngine lifecycle", () => {
       pullVector: { x: 120, y: 0 },
     });
     expect(engine.getBody("p1")!.vx).toBeGreaterThan(100);
+
+    // Move close and test authoritative online throw event + recoil
+    engine.getBody("p1")!.x = -40;
+    engine.getBody("p2")!.x = 40;
+    engine.getBody("p1")!.vx = 0;
+    engine.getBody("p2")!.vx = 0;
+    engine.getBody("p1")!.stamina = 1;
+    engine.handleClientMessage("p1", {
+      type: "throw",
+      targetId: "p2",
+      anchorOffset: { x: 0, y: 0 },
+      pullVector: { x: 120, y: 0 },
+    });
+    const throwStep = engine.step();
+    expect(
+      throwStep.events.some(
+        (e) => e.kind === "throw" && e.throwerId === "p1" && e.targetId === "p2" && !e.slipped,
+      ),
+    ).toBe(true);
+    expect(engine.getBody("p2")!.vx).toBeGreaterThan(200);
+    expect(engine.getBody("p1")!.vx).toBeLessThan(0);
   });
 
   it("completes a Best-of-3 match, handles 2-player rematch handshake, and reports disconnects", () => {

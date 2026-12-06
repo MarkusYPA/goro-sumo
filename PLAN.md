@@ -15,15 +15,16 @@
   * **Center Pull:** Pulling from near the center applies pure linear impulse (fast straight charge).
   * **Off-Center Pull:** Pulling off-center applies both linear impulse and **rotational torque ($\tau = r \times F$)**, spinning your wrestler.
   * **Pacing:** A short dash cooldown / stamina ring prevents click-spam and rewards well-aimed charges and spins.
-* **Grab & Release (Throw Mechanic):**
-  * **Desktop:** Right-click (hold or toggle) while within reach of the opponent to grab their *mawashi* (belt).
-  * **Touch:** Dedicated thumb-friendly **GRAB** button (lights up when in reach) for full mobile parity.
-  * **Physics:** Grabbing creates a physical joint between the grab point on your rim and the opponent's rim. Combining a grab with an **off-center spin pull** lets you whip and fling your opponent out of the ring! Grabbing has a grip timer / break-force limit so neither player can stall forever.
+* **Direct Throw (Close-Range Throw Mechanic):**
+  * **Unified Controls (Mouse + Touch):** Whenever an opponent or training dummy is within close reach (`throwReach`), press directly on the **opponent** and drag a violet/magenta force arrow in the direction you want to throw them — no right-click or extra buttons required.
+  * **Physics & Feel:** Applies throw impulse and off-center spin to the opponent (with a brief airborne heave lift/shadow arc) while applying a smaller opposite recoil force and follow-through twist to the thrower.
+  * **Reach-Break Slip:** If the opponent moves out of allowed throw reach before release, the throw immediately snaps into a weak glancing tug in the aimed direction.
+  * **Combo Pacing:** Shares the wrestler's stamina pool with dashing while keeping an independent throw cooldown so players can fluidly chain short closing dashes into close-range throws.
 * **Win Condition:** First wrestler whose center crosses outside the ring boundary loses the round (Best of 3 rounds, configurable).
 
 ### Three Game Modes
-1. **Practice Dojo:** Solo ring with 1+ static or pushable training dummies (wooden *teppo* posts, weighted barrels, bouncy straw dummies) to practice straight dashes, off-center spins, and grab-throws.
-2. **1P vs. CPU:** Match against a bot wrestler obeying the **exact same physics and pull/grab inputs** as a human player (Easy / Medium / Hard).
+1. **Practice Dojo:** Solo ring with 1+ static or pushable training dummies (wooden *teppo* posts, weighted barrels, bouncy straw dummies) to practice straight dashes, off-center spins, and close-range throws.
+2. **1P vs. CPU:** Match against a bot wrestler obeying the **exact same physics and dash/throw inputs** as a human player (Easy / Medium / Hard).
 3. **Online 2P (WebSockets):** Real-time head-to-head matches with zero lobby clutter.
 
 ---
@@ -87,7 +88,7 @@ sumo-superdash/
 * **Goal:** Prove the full GitHub Issue → Branch → PR → Preview URL → Merge → Production pipeline with a minimal Sumo Superdash app + D1 health endpoint.
 
 ### Phase 1 — Core Sumo Physics & Practice Dojo
-* **Goal:** Pure 2D circle physics (direct pull, off-center torque/spin, right-click + touch Grab/Release joint, ring-out detection) + Practice Dojo with training dummies.
+* **Goal:** Pure 2D circle physics (direct pull, off-center torque/spin, close-range direct throw with recoil & slip-break, ring-out detection) + Practice Dojo with training dummies.
 
 ### Phase 2 — 1P vs. CPU Mode & Game Feel
 * **Goal:** Best-of-3 match loop, physics-driven CPU wrestler (Easy/Medium/Hard), and visual/tactile polish (dust puffs, impact sparks, spin trails).

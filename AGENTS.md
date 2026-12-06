@@ -18,7 +18,7 @@ Concise guide for AI agents and human contributors working on **Sumo Superdash**
 
 ## Architecture & Conventions
 * **Shared Physics (`src/shared/`):** Must stay pure, deterministic TypeScript with **zero DOM or Cloudflare-specific imports** so it runs identically in the browser, Vitest, and Cloudflare Durable Objects.
-* **Client (`src/client/`):** Vite + TypeScript + HTML5 Canvas. Use **Pointer Events** so mouse and touch share one input path. Always provide a touch equivalent for right-click actions (e.g., Grab button).
+* **Client (`src/client/`):** Vite + TypeScript + HTML5 Canvas. Use **Pointer Events** so mouse and touch share one single-pointer input path (drag self to dash/spin, drag nearby foe to throw).
 * **Worker (`src/worker/`):** Hono router on Cloudflare Workers serving static assets, `/api/*` (D1 SQLite), and `/ws/*` (Durable Objects).
 * **Cloudflare Config (`wrangler.jsonc`):**
   * Keep `compatibility_date` current.
