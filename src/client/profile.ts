@@ -62,6 +62,7 @@ async function parseJsonSafe<T>(res: Response): Promise<T | null> {
 
 export function setupProfileUI(options: {
   getGuestCustomization?: () => WrestlerCustomization;
+  getGuestName?: () => string;
   onProfileChange: (profile: UserProfile | null) => void;
 }): ProfileController {
   const profileBtn = document.getElementById("profile-btn");
@@ -183,6 +184,10 @@ export function setupProfileUI(options: {
     modal.classList.remove("hidden");
 
     if (!currentProfile) {
+      if (tab === "register" && regUsernameInput && !regUsernameInput.value.trim()) {
+        const guestName = options.getGuestName?.();
+        if (guestName) regUsernameInput.value = guestName;
+      }
       const input = tab === "register" ? regUsernameInput : loginUsernameInput;
       input?.focus();
     }

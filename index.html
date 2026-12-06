@@ -110,9 +110,12 @@
           </button>
 
           <div class="corner-profile-meta">
-            <strong class="corner-profile-name" id="home-profile-name">Guest</strong>
+            <strong class="corner-profile-name" id="home-profile-name">Wrestler</strong>
             <div class="corner-profile-links">
-              <button type="button" class="corner-link" id="home-signin-btn">
+              <button type="button" class="corner-link" id="home-customize-link">
+                Customize
+              </button>
+              <button type="button" class="corner-link corner-link-muted" id="home-signin-btn">
                 Sign In
               </button>
               <button type="button" class="corner-link hidden" id="profile-btn">
@@ -641,7 +644,32 @@
             aria-label="Live wrestler preview"
           ></canvas>
           <div class="customize-meta">
-            <strong class="customize-preview-name" id="customize-preview-name">YOU</strong>
+            <strong class="customize-preview-name hidden" id="customize-preview-name">YOU</strong>
+            <div class="guest-name-editor" id="guest-name-editor">
+              <label class="customize-group-label" for="guest-name-input">
+                Shikona (Ring Name)
+              </label>
+              <div class="guest-name-row">
+                <input
+                  type="text"
+                  id="guest-name-input"
+                  class="guest-name-input"
+                  minlength="2"
+                  maxlength="16"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="e.g. Asanoyama"
+                />
+                <button
+                  type="button"
+                  class="btn-secondary btn-compact"
+                  id="guest-name-random-btn"
+                  title="Roll a new random shikona"
+                >
+                  Roll
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -674,10 +702,10 @@
 
         <div class="modal-actions-row">
           <button type="button" class="btn-secondary" id="customize-random-btn">
-            Randomize
+            Randomize Look
           </button>
           <button type="button" class="btn-primary" id="customize-save-btn">
-            Save Look
+            Save
           </button>
         </div>
       </div>

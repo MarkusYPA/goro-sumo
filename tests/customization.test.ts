@@ -6,7 +6,22 @@ import {
   resolveWrestlerVisuals,
   sanitizeCustomization,
 } from "../src/shared/customization";
-import type { ProfileAuthResponse, ProfileMeResponse } from "../src/shared/profile";
+import {
+  validateUsername,
+  type ProfileAuthResponse,
+  type ProfileMeResponse,
+} from "../src/shared/profile";
+import {
+  SHIKONA_DIRECT_SUFFIXES,
+  SHIKONA_NO_SUFFIXES,
+  generateShikona,
+} from "../src/shared/shikona";
+import {
+  CUSTOMIZATION_STORAGE_KEY,
+  GUEST_NAME_STORAGE_KEY,
+  loadGuestName,
+  loadLocalCustomization,
+} from "../src/client/customize";
 import { app, type WorkerBindings } from "../src/worker/index";
 import type { ProfileDbRow } from "../src/worker/profiles";
 
@@ -123,6 +138,88 @@ describe("wrestler customization catalog and sanitization", () => {
     expect(visuals.topknotStyle).toBe("oicho");
     expect(visuals.hairColor).toBe("#9c4d28");
     expect(visuals.eyeColor).toBe("#2f784c");
+  });
+});
+
+describe("sumo shikona generator and randomized guest defaults", () => {
+  it("generates valid, varied sumo shikona with direct and 'no' patterns", () => {
+    const rng = createSeededRng(2026);
+    const seen = new Set<string>();
+    let hasNoPattern = false;
+    let hasDirectPattern = false;
+
+    const allSuffixes = new Set([...SHIKONA_DIRECT_SUFFIXES, ...SHIKONA_NO_SUFFIXES]);
+
+    for (let i = 0; i < 80; i++) {
+      const name = generateShikona(rng);
+      const check = validateUsername(name);
+      expect(check.ok).toBe(true);
+      seen.add(name);
+
+      if (name.includes("no")) {
+        hasNoPattern = true;
+      } else {
+        hasDirectPattern = true;
+      }
+
+      const endsWithKnownSuffix = [...allSuffixes].some((s) =>
+        name.toLowerCase().endsWith(s),
+      );
+      expect(endsWithKnownSuffix).toBe(true);
+    }
+
+    expect(hasNoPattern).toBe(true);
+    expect(hasDirectPattern).toBe(true);
+    expect(seen.size).toBeGreaterThan(45);
+
+    // Deterministic with identical seed
+    expect(generateShikona(createSeededRng(99))).toBe(generateShikona(createSeededRng(99)));
+
+    // Respects avoid option when re-rolling
+    const first = generateShikona(createSeededRng(7));
+    const rerolled = generateShikona(createSeededRng(7), { avoid: first });
+    expect(rerolled.toLowerCase()).not.toBe(first.toLowerCase());
+  });
+
+  it("randomizes and persists guest look and shikona on first visit, then restores saved values", () => {
+    const store = new Map<string, string>();
+    const prevWindow = globalThis.window;
+    Object.defineProperty(globalThis, "window", {
+      value: {
+        localStorage: {
+          getItem: (key: string) => store.get(key) ?? null,
+          setItem: (key: string, val: string) => store.set(key, val),
+          removeItem: (key: string) => store.delete(key),
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      // Two independent first-time guests with different RNG seeds get distinct names & looks
+      const look1 = loadLocalCustomization(createSeededRng(101));
+      const name1 = loadGuestName(createSeededRng(101));
+      expect(store.has(CUSTOMIZATION_STORAGE_KEY)).toBe(true);
+      expect(store.has(GUEST_NAME_STORAGE_KEY)).toBe(true);
+
+      // Reloading restores the persisted values rather than re-randomizing
+      expect(loadLocalCustomization(createSeededRng(999))).toEqual(look1);
+      expect(loadGuestName(createSeededRng(999))).toBe(name1);
+
+      // Fresh second guest storage gets a different randomized look & shikona
+      store.clear();
+      const look2 = loadLocalCustomization(createSeededRng(202));
+      const name2 = loadGuestName(createSeededRng(202));
+      expect(name2).not.toBe(name1);
+      expect(look2).not.toEqual(look1);
+    } finally {
+      Object.defineProperty(globalThis, "window", {
+        value: prevWindow,
+        configurable: true,
+        writable: true,
+      });
+    }
   });
 });
 
