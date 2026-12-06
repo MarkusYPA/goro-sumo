@@ -349,6 +349,26 @@ export function spawnThrowSlipPuff(
 }
 
 /**
+ * Subtle diegetic glint ring when dash or throw cooldown finishes, replacing persistent cooldown rings.
+ */
+export function spawnCooldownReadyFx(
+  fx: FxState,
+  body: Body,
+  action: "dash" | "throw",
+): void {
+  if (body.outOfRing) return;
+  pushShockwave(fx, {
+    x: body.x,
+    y: body.y,
+    age: 0,
+    maxAge: 0.22,
+    maxRadius: body.radius + 9,
+    color: action === "throw" ? "#d8b4fe" : "#6ee7b7",
+    lineWidth: 2.4,
+  });
+}
+
+/**
  * Spawn sparks, shockwave ring, clay dust, and subtle screen shake for a body collision.
  */
 export function spawnCollisionFx(

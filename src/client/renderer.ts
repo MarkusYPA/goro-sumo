@@ -145,112 +145,107 @@ function computeAirLift(body: Body, throwAirDuration: number): number {
   return Math.sin(Math.PI * u) * speedFactor;
 }
 
-function drawStaminaRing(
+function drawRoundedPill(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): void {
+  const r = Math.min(height / 2, width / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + width - r, y);
+  ctx.arcTo(x + width, y, x + width, y + r, r);
+  ctx.lineTo(x + width, y + height - r);
+  ctx.arcTo(x + width, y + height, x + width - r, y + height, r);
+  ctx.lineTo(x + r, y + height);
+  ctx.arcTo(x, y + height, x, y + height - r, r);
+  ctx.lineTo(x, y + r);
+  ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
+}
+
+function drawStaminaBar(
   ctx: CanvasRenderingContext2D,
   body: Body,
   config: PhysicsConfig,
   previewCost: number = 0,
   isThrowPreview: boolean = false,
 ): void {
-  const ringR = body.radius + 9;
-  const startAngle = -Math.PI / 2;
-  const onDashCooldown = body.dashCooldown > 0;
-  const onThrowCooldown = body.throwCooldown > 0;
-  const activeCooldown = isThrowPreview ? onThrowCooldown : onDashCooldown;
+  if (body.outOfRing) return;
+
+  const barW = 48;
+  const barH = 4.5;
+  const barX = body.x - barW / 2;
+  const barY = body.y + body.radius + 18;
+
+  const activeCooldown = isThrowPreview ? body.throwCooldown > 0 : body.dashCooldown > 0;
   const minCost = isThrowPreview ? config.minThrowStaminaCost : config.minDashStaminaCost;
   const requiredCost = previewCost > 0 ? previewCost : minCost;
-  const canAct = !activeCooldown && !body.outOfRing && body.stamina + 1e-6 >= requiredCost;
+  const canAct = !activeCooldown && body.stamina + 1e-6 >= requiredCost;
 
   ctx.save();
-  ctx.translate(body.x, body.y);
 
-  // Track background
-  ctx.beginPath();
-  ctx.arc(0, 0, ringR, 0, Math.PI * 2);
-  ctx.strokeStyle = "rgba(24, 16, 10, 0.35)";
-  ctx.lineWidth = 4.5;
+  // Dark translucent pill track under the player's name
+  drawRoundedPill(ctx, barX, barY, barW, barH);
+  ctx.fillStyle = "rgba(20, 12, 6, 0.52)";
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "rgba(255, 243, 214, 0.22)";
   ctx.stroke();
 
-  // Stamina fill arc
-  if (body.stamina > 0.01) {
-    ctx.beginPath();
-    ctx.arc(0, 0, ringR, startAngle, startAngle + Math.PI * 2 * body.stamina);
-    ctx.strokeStyle = canAct
+  // Clip inner fills cleanly to the rounded pill shape
+  ctx.save();
+  drawRoundedPill(ctx, barX, barY, barW, barH);
+  ctx.clip();
+
+  const fillW = Math.max(0, Math.min(body.stamina, 1)) * barW;
+  if (fillW > 0.5) {
+    ctx.fillStyle = canAct
       ? "#34d399"
       : activeCooldown
         ? isThrowPreview
           ? "#c084fc"
           : "#f59e0b"
         : "#f87171";
-    ctx.lineWidth = 4.5;
-    ctx.lineCap = "round";
-    ctx.stroke();
+    ctx.fillRect(barX, barY, fillW, barH);
   }
 
   // Live stamina spend preview slice while aiming a dash or throw
-  if (previewCost > 0 && !body.outOfRing) {
-    const endFrac = Math.max(body.stamina, previewCost);
-    const startFrac = Math.max(0, body.stamina - previewCost);
+  if (previewCost > 0) {
     const affordable = body.stamina + 1e-6 >= previewCost;
-    ctx.beginPath();
-    ctx.arc(
-      0,
-      0,
-      ringR,
-      startAngle + Math.PI * 2 * (affordable ? startFrac : 0),
-      startAngle + Math.PI * 2 * (affordable ? body.stamina : Math.min(endFrac, 1)),
-    );
-    ctx.strokeStyle = affordable
+    const previewStart = affordable
+      ? Math.max(0, body.stamina - previewCost) * barW
+      : 0;
+    const previewEnd = affordable
+      ? Math.min(body.stamina, 1) * barW
+      : Math.min(Math.max(body.stamina, previewCost), 1) * barW;
+    ctx.fillStyle = affordable
       ? isThrowPreview
-        ? "rgba(216, 180, 254, 0.95)"
+        ? "rgba(232, 121, 249, 0.92)"
         : "rgba(251, 191, 36, 0.92)"
-      : "rgba(239, 68, 68, 0.85)";
-    ctx.lineWidth = 4.8;
-    ctx.lineCap = "butt";
-    ctx.stroke();
-  }
-
-  // Min & full-power threshold tick marks
-  for (const [cost, alpha] of [
-    [config.minDashStaminaCost, 0.78],
-    [config.dashStaminaCost, 0.45],
-  ] as const) {
-    const thresholdAngle = startAngle + Math.PI * 2 * cost;
-    ctx.beginPath();
-    ctx.moveTo(
-      Math.cos(thresholdAngle) * (ringR - 3.5),
-      Math.sin(thresholdAngle) * (ringR - 3.5),
-    );
-    ctx.lineTo(
-      Math.cos(thresholdAngle) * (ringR + 3.5),
-      Math.sin(thresholdAngle) * (ringR + 3.5),
-    );
-    ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  }
-
-  // Dash cooldown sweep indicator inside track (amber)
-  if (onDashCooldown && config.dashCooldownSeconds > 0) {
-    const cdFrac = Math.min(body.dashCooldown / config.dashCooldownSeconds, 1);
-    ctx.beginPath();
-    ctx.arc(0, 0, ringR - 4.5, startAngle, startAngle + Math.PI * 2 * cdFrac);
-    ctx.strokeStyle = "rgba(251, 191, 36, 0.85)";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
-
-  // Throw cooldown sweep indicator outside track (violet)
-  if (onThrowCooldown && config.throwCooldownSeconds > 0) {
-    const cdFrac = Math.min(body.throwCooldown / config.throwCooldownSeconds, 1);
-    ctx.beginPath();
-    ctx.arc(0, 0, ringR + 4.5, startAngle, startAngle + Math.PI * 2 * cdFrac);
-    ctx.strokeStyle = "rgba(192, 132, 252, 0.85)";
-    ctx.lineWidth = 2;
-    ctx.stroke();
+      : "rgba(239, 68, 68, 0.88)";
+    ctx.fillRect(barX + previewStart, barY, Math.max(0, previewEnd - previewStart), barH);
   }
 
   ctx.restore();
+  ctx.restore();
+}
+
+/**
+ * Compute maximum affordable pull length along the arrow shaft for diegetic stamina cutoff cues.
+ */
+function computeAffordablePullLength(
+  stamina: number,
+  minCost: number,
+  maxCost: number,
+  config: PhysicsConfig,
+): number {
+  if (stamina + 1e-6 < minCost) return 0;
+  const span = Math.max(maxCost - minCost, 1e-6);
+  const maxStrength = Math.min(1, Math.max(0, (stamina - minCost) / span));
+  return Math.max(config.minPullDistance, maxStrength * config.maxPullDistance);
 }
 
 function drawWrestlerBody(
@@ -705,6 +700,7 @@ function drawAimOverlay(
   ctx: CanvasRenderingContext2D,
   body: Body,
   preview: PullResult,
+  config: PhysicsConfig,
 ): void {
   const anchorX = body.x + preview.clampedAnchor.x;
   const anchorY = body.y + preview.clampedAnchor.y;
@@ -713,15 +709,17 @@ function drawAimOverlay(
 
   const isReady = preview.applied;
   const belowMin = preview.reason === "below_threshold";
+  const onCooldown = preview.reason === "cooldown";
+  const lackStamina = preview.reason === "insufficient_stamina";
 
   // Color shifts from amber to fiery red as pull strength increases; muted when blocked
-  const primaryColor = isReady
-    ? preview.strength > 0.78
+  const readyColor =
+    preview.strength > 0.78
       ? "#ef4444"
       : preview.strength > 0.42
         ? "#f97316"
-        : "#fbbf24"
-    : "rgba(248, 113, 113, 0.55)";
+        : "#fbbf24";
+  const primaryColor = isReady ? readyColor : "rgba(248, 113, 113, 0.52)";
 
   ctx.save();
 
@@ -743,7 +741,7 @@ function drawAimOverlay(
   ctx.fillStyle = "#ffffff";
   ctx.fill();
   ctx.lineWidth = 2.5;
-  ctx.strokeStyle = primaryColor;
+  ctx.strokeStyle = isReady ? readyColor : onCooldown ? "#f59e0b" : "#ef4444";
   ctx.stroke();
 
   if (belowMin) {
@@ -755,31 +753,106 @@ function drawAimOverlay(
   if (pullLen > 1) {
     const dirX = preview.clampedPull.x / pullLen;
     const dirY = preview.clampedPull.y / pullLen;
+    const perpX = -dirY;
+    const perpY = dirX;
     const headLen = Math.min(18, 9 + preview.strength * 10);
-    const shaftEndX = tipX - dirX * (headLen * 0.65);
-    const shaftEndY = tipY - dirY * (headLen * 0.65);
+    const shaftLen = Math.max(0, pullLen - headLen * 0.65);
+    const shaftEndX = anchorX + dirX * shaftLen;
+    const shaftEndY = anchorY + dirY * shaftLen;
 
     // Outer dark halo for high contrast on bright sand
     ctx.beginPath();
     ctx.moveTo(anchorX, anchorY);
     ctx.lineTo(shaftEndX, shaftEndY);
-    ctx.strokeStyle = "rgba(20, 12, 6, 0.45)";
+    ctx.strokeStyle = isReady ? "rgba(20, 12, 6, 0.45)" : "rgba(20, 12, 6, 0.28)";
     ctx.lineWidth = 8.5;
     ctx.lineCap = "round";
     ctx.stroke();
 
-    // Force shaft
-    ctx.beginPath();
-    ctx.moveTo(anchorX, anchorY);
-    ctx.lineTo(shaftEndX, shaftEndY);
-    ctx.strokeStyle = primaryColor;
-    ctx.lineWidth = 5;
-    ctx.lineCap = "round";
-    ctx.stroke();
+    if (lackStamina) {
+      // Diegetic stamina cutoff directly on the arrow shaft: solid up to affordable length, dashed red past it
+      const affordLen = Math.min(
+        shaftLen,
+        computeAffordablePullLength(
+          body.stamina,
+          config.minDashStaminaCost,
+          config.dashStaminaCost,
+          config,
+        ),
+      );
+      const cutX = anchorX + dirX * affordLen;
+      const cutY = anchorY + dirY * affordLen;
+
+      if (affordLen > 2) {
+        ctx.beginPath();
+        ctx.moveTo(anchorX, anchorY);
+        ctx.lineTo(cutX, cutY);
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.82)";
+        ctx.lineWidth = 5;
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(cutX, cutY);
+      ctx.lineTo(shaftEndX, shaftEndY);
+      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = "rgba(239, 68, 68, 0.85)";
+      ctx.lineWidth = 4.6;
+      ctx.lineCap = "round";
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Perpendicular cutoff tick showing the exact pull length currently affordable
+      if (affordLen > 2 && affordLen < shaftLen - 2) {
+        ctx.beginPath();
+        ctx.moveTo(cutX + perpX * 7, cutY + perpY * 7);
+        ctx.lineTo(cutX - perpX * 7, cutY - perpY * 7);
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+    } else if (onCooldown && config.dashCooldownSeconds > 0) {
+      // Diegetic cooldown recharge fill creeping up the shaft toward the arrowhead
+      const readyFrac = Math.min(
+        1,
+        Math.max(0, 1 - body.dashCooldown / config.dashCooldownSeconds),
+      );
+      const fillEndX = anchorX + dirX * (shaftLen * readyFrac);
+      const fillEndY = anchorY + dirY * (shaftLen * readyFrac);
+
+      ctx.beginPath();
+      ctx.moveTo(anchorX, anchorY);
+      ctx.lineTo(shaftEndX, shaftEndY);
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.36)";
+      ctx.lineWidth = 4.8;
+      ctx.lineCap = "round";
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (readyFrac > 0.04) {
+        ctx.beginPath();
+        ctx.moveTo(anchorX, anchorY);
+        ctx.lineTo(fillEndX, fillEndY);
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.88)";
+        ctx.lineWidth = 5;
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+    } else {
+      // Ready solid force shaft
+      ctx.beginPath();
+      ctx.moveTo(anchorX, anchorY);
+      ctx.lineTo(shaftEndX, shaftEndY);
+      ctx.strokeStyle = primaryColor;
+      ctx.lineWidth = 5;
+      ctx.lineCap = "round";
+      ctx.stroke();
+    }
 
     // Arrowhead
-    const perpX = -dirY;
-    const perpY = dirX;
     const headHalfW = headLen * 0.56;
     ctx.beginPath();
     ctx.moveTo(tipX, tipY);
@@ -792,23 +865,27 @@ function drawAimOverlay(
       tipY - dirY * headLen - perpY * headHalfW,
     );
     ctx.closePath();
-    ctx.fillStyle = primaryColor;
+    ctx.fillStyle = isReady
+      ? readyColor
+      : onCooldown
+        ? "rgba(251, 191, 36, 0.45)"
+        : "rgba(239, 68, 68, 0.65)";
     ctx.fill();
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = "rgba(20, 12, 6, 0.55)";
     ctx.stroke();
 
-    // Curved spin indicator around the wrestler when pulling off-center
+    // Curved spin indicator hugging the wrestler when pulling off-center
     if (preview.leverFraction >= 0.08 && Math.abs(preview.deltaAngularVelocity) > 0.25) {
       const spinSign = Math.sign(preview.deltaAngularVelocity); // +1 = CW, -1 = CCW
-      const spinRadius = body.radius + 17;
+      const spinRadius = body.radius + 11;
       const sweep = (0.35 + preview.leverFraction * preview.strength * 1.15) * spinSign;
       const baseAngle = Math.atan2(preview.clampedAnchor.y, preview.clampedAnchor.x);
       const endAngle = baseAngle + sweep;
 
       ctx.beginPath();
       ctx.arc(body.x, body.y, spinRadius, baseAngle, endAngle, spinSign < 0);
-      ctx.strokeStyle = isReady ? "#38bdf8" : "rgba(56, 189, 248, 0.45)";
+      ctx.strokeStyle = isReady ? "#38bdf8" : "rgba(56, 189, 248, 0.42)";
       ctx.lineWidth = 3.5;
       ctx.lineCap = "round";
       ctx.stroke();
@@ -827,7 +904,7 @@ function drawAimOverlay(
       ctx.lineTo(ex - tangX * sHead + radX * 4, ey - tangY * sHead + radY * 4);
       ctx.lineTo(ex - tangX * sHead - radX * 4, ey - tangY * sHead - radY * 4);
       ctx.closePath();
-      ctx.fillStyle = isReady ? "#38bdf8" : "rgba(56, 189, 248, 0.45)";
+      ctx.fillStyle = isReady ? "#38bdf8" : "rgba(56, 189, 248, 0.42)";
       ctx.fill();
     }
   }
@@ -1050,28 +1127,102 @@ function drawThrowAimOverlay(
       : "rgba(216, 180, 254, 0.35)";
     ctx.fill();
 
-    // 4. Primary throw force arrow on the opponent
+    // 4. Primary throw force arrow on the opponent (with diegetic stamina cutoff & cooldown fill)
     const headLen = Math.min(20, 10 + preview.strength * 10);
-    const shaftEndX = tipX - dirX * (headLen * 0.65);
-    const shaftEndY = tipY - dirY * (headLen * 0.65);
+    const shaftLen = Math.max(0, pullLen - headLen * 0.65);
+    const shaftEndX = anchorX + dirX * shaftLen;
+    const shaftEndY = anchorY + dirY * shaftLen;
+    const onCooldown = preview.reason === "cooldown";
+    const lackStamina = preview.reason === "insufficient_stamina";
 
     // Outer dark halo for contrast against sandy clay
     ctx.beginPath();
     ctx.moveTo(anchorX, anchorY);
     ctx.lineTo(shaftEndX, shaftEndY);
-    ctx.strokeStyle = "rgba(22, 8, 36, 0.55)";
+    ctx.strokeStyle = isReady ? "rgba(22, 8, 36, 0.55)" : "rgba(22, 8, 36, 0.32)";
     ctx.lineWidth = 9;
     ctx.lineCap = "round";
     ctx.stroke();
 
-    // Violet/magenta throw shaft
-    ctx.beginPath();
-    ctx.moveTo(anchorX, anchorY);
-    ctx.lineTo(shaftEndX, shaftEndY);
-    ctx.strokeStyle = primaryColor;
-    ctx.lineWidth = 5.4;
-    ctx.lineCap = "round";
-    ctx.stroke();
+    if (lackStamina) {
+      const affordLen = Math.min(
+        shaftLen,
+        computeAffordablePullLength(
+          thrower.stamina,
+          config.minThrowStaminaCost,
+          config.throwStaminaCost,
+          config,
+        ),
+      );
+      const cutX = anchorX + dirX * affordLen;
+      const cutY = anchorY + dirY * affordLen;
+
+      if (affordLen > 2) {
+        ctx.beginPath();
+        ctx.moveTo(anchorX, anchorY);
+        ctx.lineTo(cutX, cutY);
+        ctx.strokeStyle = "rgba(192, 132, 252, 0.85)";
+        ctx.lineWidth = 5.4;
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(cutX, cutY);
+      ctx.lineTo(shaftEndX, shaftEndY);
+      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = "rgba(239, 68, 68, 0.88)";
+      ctx.lineWidth = 4.8;
+      ctx.lineCap = "round";
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (affordLen > 2 && affordLen < shaftLen - 2) {
+        ctx.beginPath();
+        ctx.moveTo(cutX + arrowPerpX * 7, cutY + arrowPerpY * 7);
+        ctx.lineTo(cutX - arrowPerpX * 7, cutY - arrowPerpY * 7);
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+    } else if (onCooldown && config.throwCooldownSeconds > 0) {
+      const readyFrac = Math.min(
+        1,
+        Math.max(0, 1 - thrower.throwCooldown / config.throwCooldownSeconds),
+      );
+      const fillEndX = anchorX + dirX * (shaftLen * readyFrac);
+      const fillEndY = anchorY + dirY * (shaftLen * readyFrac);
+
+      ctx.beginPath();
+      ctx.moveTo(anchorX, anchorY);
+      ctx.lineTo(shaftEndX, shaftEndY);
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = "rgba(192, 132, 252, 0.36)";
+      ctx.lineWidth = 5;
+      ctx.lineCap = "round";
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (readyFrac > 0.04) {
+        ctx.beginPath();
+        ctx.moveTo(anchorX, anchorY);
+        ctx.lineTo(fillEndX, fillEndY);
+        ctx.strokeStyle = "rgba(192, 132, 252, 0.9)";
+        ctx.lineWidth = 5.4;
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+    } else {
+      // Violet/magenta throw shaft
+      ctx.beginPath();
+      ctx.moveTo(anchorX, anchorY);
+      ctx.lineTo(shaftEndX, shaftEndY);
+      ctx.strokeStyle = primaryColor;
+      ctx.lineWidth = 5.4;
+      ctx.lineCap = "round";
+      ctx.stroke();
+    }
 
     // Arrowhead
     const headHalfW = headLen * 0.58;
@@ -1086,16 +1237,20 @@ function drawThrowAimOverlay(
       tipY - dirY * headLen - arrowPerpY * headHalfW,
     );
     ctx.closePath();
-    ctx.fillStyle = primaryColor;
+    ctx.fillStyle = isReady
+      ? primaryColor
+      : onCooldown
+        ? "rgba(192, 132, 252, 0.45)"
+        : "rgba(239, 68, 68, 0.65)";
     ctx.fill();
     ctx.lineWidth = 1.6;
     ctx.strokeStyle = "rgba(22, 8, 36, 0.6)";
     ctx.stroke();
 
-    // Curved spin indicator around the opponent when pulling off-center
+    // Curved spin indicator hugging the opponent when pulling off-center
     if (preview.leverFraction >= 0.08 && Math.abs(preview.targetDeltaAngularVelocity) > 0.25) {
       const spinSign = Math.sign(preview.targetDeltaAngularVelocity);
-      const spinRadius = target.radius + 17;
+      const spinRadius = target.radius + 11;
       const sweep = (0.35 + preview.leverFraction * preview.strength * 1.15) * spinSign;
       const baseAngle = Math.atan2(preview.clampedAnchor.y, preview.clampedAnchor.x);
       const endAngle = baseAngle + sweep;
@@ -1262,31 +1417,20 @@ export function renderWorld(
     }
   }
 
-  // Draw stamina ring underneath player body
+  // Draw throw-ready reach halos underneath targets when player can throw
   const player = world.bodies.find((b) => b.id === options.playerId);
-  if (player) {
-    const isThrowPreview =
-      options.aim?.kind === "throw" && options.aim.throwerId === player.id;
-    const previewCost =
-      options.aim &&
-      ((options.aim.kind === "dash" && options.aim.bodyId === player.id) ||
-        isThrowPreview)
-        ? options.aim.preview.staminaCost
-        : 0;
-    drawStaminaRing(ctx, player, world.config, previewCost, isThrowPreview);
-
-    if (
-      options.throwableTargetIds &&
-      options.throwableTargetIds.length > 0 &&
-      options.aim?.kind !== "throw"
-    ) {
-      for (let i = 0; i < options.throwableTargetIds.length; i++) {
-        const target = world.bodies.find(
-          (b) => b.id === options.throwableTargetIds![i],
-        );
-        if (target) {
-          drawThrowReachIndicator(ctx, player, target);
-        }
+  if (
+    player &&
+    options.throwableTargetIds &&
+    options.throwableTargetIds.length > 0 &&
+    options.aim?.kind !== "throw"
+  ) {
+    for (let i = 0; i < options.throwableTargetIds.length; i++) {
+      const target = world.bodies.find(
+        (b) => b.id === options.throwableTargetIds![i],
+      );
+      if (target) {
+        drawThrowReachIndicator(ctx, player, target);
       }
     }
   }
@@ -1312,10 +1456,10 @@ export function renderWorld(
     }
   }
 
-  // Draw body labels
+  // Draw body labels + ultra-slim stamina bar neatly beneath the player's name
   ctx.font = "700 11px system-ui, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillStyle = "rgba(42, 24, 12, 0.82)";
+  ctx.fillStyle = "rgba(42, 24, 12, 0.85)";
   for (let i = 0; i < world.bodies.length; i++) {
     const body = world.bodies[i];
     const label =
@@ -1329,7 +1473,19 @@ export function renderWorld(
             : body.kind === "post"
               ? "TEPPO"
               : "DUMMY");
-    ctx.fillText(label, body.x, body.y + body.radius + 20);
+    ctx.fillText(label, body.x, body.y + body.radius + 14);
+  }
+
+  if (player) {
+    const isThrowPreview =
+      options.aim?.kind === "throw" && options.aim.throwerId === player.id;
+    const previewCost =
+      options.aim &&
+      ((options.aim.kind === "dash" && options.aim.bodyId === player.id) ||
+        isThrowPreview)
+        ? options.aim.preview.staminaCost
+        : 0;
+    drawStaminaBar(ctx, player, world.config, previewCost, isThrowPreview);
   }
 
   // Collision shockwaves, impact flashes, and bright sparks
@@ -1351,7 +1507,7 @@ export function renderWorld(
     if (aim.kind === "dash") {
       const aimBody = world.bodies.find((b) => b.id === aim.bodyId);
       if (aimBody) {
-        drawAimOverlay(ctx, aimBody, aim.preview);
+        drawAimOverlay(ctx, aimBody, aim.preview, world.config);
       }
     } else {
       const thrower = world.bodies.find((b) => b.id === aim.throwerId);

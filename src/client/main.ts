@@ -49,6 +49,7 @@ import {
   resetFxState,
   sampleBodyMotionFx,
   spawnCollisionFx,
+  spawnCooldownReadyFx,
   spawnDashFx,
   spawnRingOutFx,
   spawnThrowFx,
@@ -563,6 +564,8 @@ function mountArena(canvas: HTMLCanvasElement): void {
   let bannerHideTimer: number | null = null;
   let matchResultRecorded = false;
   let lastCountdownCue = "";
+  let prevPlayerDashCooldown = 0;
+  let prevPlayerThrowCooldown = 0;
   let accumulator = 0;
   let lastFrameTime = performance.now();
 
@@ -1385,6 +1388,22 @@ function mountArena(canvas: HTMLCanvasElement): void {
     const activeWorld = getActiveWorld();
     const activePlayerId = getActivePlayerId();
     const activePlayer = findBody(activeWorld, activePlayerId);
+
+    // Subtle diegetic ready glint the instant dash or throw cooldown completes
+    if (activePlayer && isInputEnabled()) {
+      if (prevPlayerDashCooldown > 0 && activePlayer.dashCooldown === 0) {
+        spawnCooldownReadyFx(fx, activePlayer, "dash");
+      }
+      if (prevPlayerThrowCooldown > 0 && activePlayer.throwCooldown === 0) {
+        spawnCooldownReadyFx(fx, activePlayer, "throw");
+      }
+      prevPlayerDashCooldown = activePlayer.dashCooldown;
+      prevPlayerThrowCooldown = activePlayer.throwCooldown;
+    } else {
+      prevPlayerDashCooldown = 0;
+      prevPlayerThrowCooldown = 0;
+    }
+
     const throwableTargetIds =
       isInputEnabled() && activePlayer && activePlayer.throwCooldown <= 0
         ? findThrowableTargets(activeWorld, activePlayerId).map((b) => b.id)

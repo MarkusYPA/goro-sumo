@@ -6,6 +6,7 @@ import {
   createFxState,
   sampleBodyMotionFx,
   spawnCollisionFx,
+  spawnCooldownReadyFx,
   spawnDashFx,
   spawnRingOutFx,
   spawnThrowFx,
@@ -65,6 +66,12 @@ describe("Client visual FX engine", () => {
     expect(fxSlip.shockwaves).toHaveLength(1);
     expect(fxSlip.particles.some((p) => p.kind === "spark")).toBe(true);
     expect(fxSlip.shakeTrauma).toBeLessThan(fxFull.shakeTrauma);
+
+    // Cooldown ready glint spawns subtle distinct rings for dash vs throw
+    spawnCooldownReadyFx(fxSlip, world.bodies[0], "dash");
+    spawnCooldownReadyFx(fxSlip, world.bodies[0], "throw");
+    expect(fxSlip.shockwaves).toHaveLength(3);
+    expect(fxSlip.shockwaves[1].color).not.toBe(fxSlip.shockwaves[2].color);
   });
 
   it("spawns impact sparks, shockwave, and shake on heavy collisions while respecting reduced motion", () => {
