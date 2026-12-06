@@ -2,22 +2,20 @@ import { START_OFFSET, WRESTLER_RADIUS } from "./constants";
 import { sanitizeCustomization, type WrestlerCustomization } from "./customization";
 import {
   applyMatchPull,
+  applyMatchThrow,
   createMatchState,
   getCountdownCue,
-  releaseMatchGrab,
   resetMatch,
-  startMatchGrab,
   stepMatch,
   type MatchConfig,
   type MatchState,
 } from "./match";
 import {
   applyPull,
+  applyThrow,
   createBody,
   createWorld,
   findBody,
-  releaseGrab,
-  startGrab,
   stepWorld,
   type StepResult,
   type WorldState,
@@ -30,7 +28,6 @@ import {
   type RoomSeat,
   type RoomStatus,
   type SerializedBody,
-  type SerializedGrab,
   type ServerMessage,
 } from "./protocol";
 
@@ -78,7 +75,7 @@ function createWarmupWorld(seat: RoomSeat): WorldState {
       friction: 0.4,
       linearDamping: 2.1,
       angularDamping: 1.9,
-      grabbable: true,
+      throwable: true,
     }),
   ]);
 }
@@ -96,21 +93,9 @@ function serializeWorldBodies(world: WorldState): SerializedBody[] {
     radius: b.radius,
     stamina: Math.round(b.stamina * 1000) / 1000,
     dashCooldown: Math.round(b.dashCooldown * 1000) / 1000,
-    grabCooldown: Math.round(b.grabCooldown * 1000) / 1000,
+    throwCooldown: Math.round(b.throwCooldown * 1000) / 1000,
+    thrownTimer: Math.round(b.thrownTimer * 1000) / 1000,
     outOfRing: b.outOfRing,
-  }));
-}
-
-function serializeWorldGrabs(world: WorldState): SerializedGrab[] {
-  return world.grabs.map((g) => ({
-    id: g.id,
-    grabberId: g.grabberId,
-    targetId: g.targetId,
-    grabberLocalAngle: Math.round(g.grabberLocalAngle * 1000) / 1000,
-    targetLocalAngle: Math.round(g.targetLocalAngle * 1000) / 1000,
-    elapsed: Math.round(g.elapsed * 1000) / 1000,
-    maxDuration: g.maxDuration,
-    tension: Math.round(g.tension),
   }));
 }
 
@@ -281,7 +266,6 @@ export class RoomEngine {
       resetMatch(this.match);
     } else if (this.status === "playing") {
       this.status = "opponent_left";
-      releaseMatchGrab(this.match, seat);
     } else {
       delete this.players[seat];
       this.status = "waiting";
@@ -360,29 +344,56 @@ export class RoomEngine {
         return {};
       }
 
-      case "grab_start": {
+      case "throw": {
         if (this.status === "waiting") {
-          const res = startGrab(this.warmupWorld, seat);
-          if (res.started) {
-            this.pendingEvents.push({ kind: "grab_start", grabberId: seat });
+          const result = applyThrow(this.warmupWorld, {
+            throwerId: seat,
+            targetId: msg.targetId,
+            anchorOffset: msg.anchorOffset,
+            pullVector: msg.pullVector,
+            slipped: msg.slipped,
+          });
+          if (result.applied) {
+            this.pendingEvents.push({
+              kind: "throw",
+              throwerId: seat,
+              targetId: msg.targetId,
+              strength: result.strength,
+              leverFraction: result.leverFraction,
+              slipped: result.slipped,
+              targetDeltaVx: result.targetDeltaVx,
+              targetDeltaVy: result.targetDeltaVy,
+              targetDeltaAngularVelocity: result.targetDeltaAngularVelocity,
+              throwerDeltaVx: result.throwerDeltaVx,
+              throwerDeltaVy: result.throwerDeltaVy,
+            });
           }
           return {};
         }
 
         if (this.status === "playing") {
-          const res = startMatchGrab(this.match, seat);
-          if (res.started) {
-            this.pendingEvents.push({ kind: "grab_start", grabberId: seat });
+          const result = applyMatchThrow(this.match, {
+            throwerId: seat,
+            targetId: msg.targetId,
+            anchorOffset: msg.anchorOffset,
+            pullVector: msg.pullVector,
+            slipped: msg.slipped,
+          });
+          if (result?.applied) {
+            this.pendingEvents.push({
+              kind: "throw",
+              throwerId: seat,
+              targetId: msg.targetId,
+              strength: result.strength,
+              leverFraction: result.leverFraction,
+              slipped: result.slipped,
+              targetDeltaVx: result.targetDeltaVx,
+              targetDeltaVy: result.targetDeltaVy,
+              targetDeltaAngularVelocity: result.targetDeltaAngularVelocity,
+              throwerDeltaVx: result.throwerDeltaVx,
+              throwerDeltaVy: result.throwerDeltaVy,
+            });
           }
-        }
-        return {};
-      }
-
-      case "grab_release": {
-        if (this.status === "waiting") {
-          releaseGrab(this.warmupWorld, seat);
-        } else if (this.status === "playing") {
-          releaseMatchGrab(this.match, seat);
         }
         return {};
       }
@@ -503,7 +514,6 @@ export class RoomEngine {
       lastRoundResult: isWarmup ? null : this.match.lastRoundResult,
       matchWinnerId: isWarmup ? null : this.match.matchWinnerId,
       bodies: serializeWorldBodies(activeWorld),
-      grabs: serializeWorldGrabs(activeWorld),
     };
   }
 
@@ -521,9 +531,6 @@ export class RoomEngine {
   private collectStepEvents(step: StepResult): void {
     for (let i = 0; i < step.collisions.length; i++) {
       this.pendingEvents.push({ kind: "collision", event: step.collisions[i] });
-    }
-    for (let i = 0; i < step.grabBreaks.length; i++) {
-      this.pendingEvents.push({ kind: "grab_break", event: step.grabBreaks[i] });
     }
     for (let i = 0; i < step.ringOuts.length; i++) {
       this.pendingEvents.push({ kind: "ring_out", bodyId: step.ringOuts[i].bodyId });

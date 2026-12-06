@@ -17,12 +17,11 @@ import {
   MATCH_OPPONENT_ID,
   MATCH_PLAYER_ID,
   applyMatchPull,
+  applyMatchThrow,
   canAcceptMatchInput,
   createMatchState,
   getCountdownCue,
-  releaseMatchGrab,
   resetMatch,
-  startMatchGrab,
   stepMatch,
   type MatchState,
   type RoundResult,
@@ -30,11 +29,9 @@ import {
 import {
   DEFAULT_PHYSICS_CONFIG,
   applyPull,
+  applyThrow,
   findBody,
-  findGrabbableTarget,
-  getActiveGrab,
-  releaseGrab,
-  startGrab,
+  findThrowableTargets,
   stepWorld,
   type WorldState,
 } from "../shared/physics";
@@ -53,8 +50,9 @@ import {
   sampleBodyMotionFx,
   spawnCollisionFx,
   spawnDashFx,
-  spawnGrabBreakFx,
   spawnRingOutFx,
+  spawnThrowFx,
+  spawnThrowSlipPuff,
   stepFx,
 } from "./fx";
 import { DirectPullController } from "./input";
@@ -261,9 +259,6 @@ function mountArena(canvas: HTMLCanvasElement): void {
   const resetBtn = document.getElementById("reset-btn");
   const presetBar = document.getElementById("preset-bar");
   const koCountEl = document.getElementById("ko-count");
-  const grabBtn = document.getElementById("grab-btn") as HTMLButtonElement | null;
-  const grabLabel = document.getElementById("grab-label");
-  const grabMeter = document.getElementById("grab-meter");
 
   let currentScreen: ScreenView = "home";
   let mode: GameMode = "dojo";
@@ -567,8 +562,6 @@ function mountArena(canvas: HTMLCanvasElement): void {
   let pendingResetTimer: number | null = null;
   let bannerHideTimer: number | null = null;
   let matchResultRecorded = false;
-  let grabFeedbackTimer = 0;
-  let lastGrabVisualKey = "";
   let lastCountdownCue = "";
   let accumulator = 0;
   let lastFrameTime = performance.now();
@@ -959,16 +952,16 @@ function mountArena(canvas: HTMLCanvasElement): void {
               });
             }
             sound.playDash(ev.strength, ev.leverFraction >= 0.14);
+          } else if (ev.kind === "throw") {
+            const thrower = findBody(onlineRenderWorld, ev.throwerId);
+            const target = findBody(onlineRenderWorld, ev.targetId);
+            if (thrower && target) {
+              spawnThrowFx(fx, thrower, target, ev);
+            }
+            sound.playThrow(ev.strength, ev.leverFraction >= 0.14, ev.slipped);
           } else if (ev.kind === "collision") {
             spawnCollisionFx(fx, ev.event);
             sound.playCollision(ev.event.impactSpeed);
-          } else if (ev.kind === "grab_start") {
-            sound.playGrabStart();
-          } else if (ev.kind === "grab_break") {
-            spawnGrabBreakFx(fx, onlineRenderWorld, ev.event);
-            if (ev.event.reason === "force_break" || ev.event.reason === "timeout") {
-              sound.playGrabBreak();
-            }
           } else if (ev.kind === "ring_out") {
             const outBody = findBody(onlineRenderWorld, ev.bodyId);
             if (outBody) spawnRingOutFx(fx, outBody);
@@ -1095,7 +1088,6 @@ function mountArena(canvas: HTMLCanvasElement): void {
 
   const controller = new DirectPullController({
     canvas,
-    grabButton: grabBtn,
     getWorld: getActiveWorld,
     getTransform: () => transform,
     getControlledBodyId: getActivePlayerId,
@@ -1116,40 +1108,35 @@ function mountArena(canvas: HTMLCanvasElement): void {
         sound.playDash(result.strength, result.leverFraction >= 0.14);
       }
     },
-    onGrabStart: () => {
+    onThrow: (input) => {
       if (mode === "online") {
-        onlineClient?.sendGrabStart();
+        onlineClient?.sendThrow(input);
         return;
       }
+      const world = getActiveWorld();
+      const thrower = findBody(world, input.throwerId);
+      const target = findBody(world, input.targetId);
       const result =
         mode === "dojo"
-          ? startGrab(dojoWorld, DOJO_PLAYER_ID)
-          : startMatchGrab(match, MATCH_PLAYER_ID);
-      if (result.started) {
-        sound.playGrabStart();
-      } else if (result.reason === "no_target_in_reach") {
-        grabFeedbackTimer = 0.28;
+          ? applyThrow(dojoWorld, input)
+          : applyMatchThrow(match, input);
+      if (result?.applied && thrower && target) {
+        spawnThrowFx(fx, thrower, target, result);
+        sound.playThrow(result.strength, result.leverFraction >= 0.14, result.slipped);
+      } else if (input.slipped && thrower && target) {
+        spawnThrowSlipPuff(fx, thrower, target);
+        sound.playThrow(0.2, false, true);
       }
     },
-    onGrabRelease: () => {
-      if (mode === "online") {
-        onlineClient?.sendGrabRelease();
-        return;
-      }
-      if (mode === "dojo") {
-        releaseGrab(dojoWorld, DOJO_PLAYER_ID);
-      } else {
-        releaseMatchGrab(match, MATCH_PLAYER_ID);
+    onThrowSlipEmpty: (throwerId, targetId) => {
+      const world = getActiveWorld();
+      const thrower = findBody(world, throwerId);
+      const target = findBody(world, targetId);
+      if (thrower && target) {
+        spawnThrowSlipPuff(fx, thrower, target);
+        sound.playThrow(0.2, false, true);
       }
     },
-  });
-
-  // Prevent browser context menu on canvas so desktop right-click grabs cleanly.
-  canvas.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
-  });
-  grabBtn?.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
   });
 
   const handleResize = (): void => {
@@ -1196,64 +1183,6 @@ function mountArena(canvas: HTMLCanvasElement): void {
       handlePrimaryReset();
     }
   });
-
-  const syncGrabButtonUI = (grabbableTargetId: string | null): void => {
-    if (!grabBtn || !grabLabel || !grabMeter) return;
-
-    const world = getActiveWorld();
-    const playerId = getActivePlayerId();
-    const player = findBody(world, playerId);
-    const activeGrab = getActiveGrab(world, playerId);
-
-    let state:
-      | "holding"
-      | "warning"
-      | "ready"
-      | "cooldown"
-      | "miss"
-      | "locked"
-      | "idle" = "idle";
-    let label = "GRAB";
-    let meterScale = 0;
-
-    if (!isInputEnabled()) {
-      state = "locked";
-      label = match.phase === "countdown" ? "READY" : "GRAB";
-      meterScale = 0;
-    } else if (activeGrab) {
-      const remaining = Math.max(
-        0,
-        1 - activeGrab.elapsed / Math.max(activeGrab.maxDuration, 0.01),
-      );
-      const stress = activeGrab.tension / Math.max(world.config.grabBreakForce, 1);
-      state = remaining < 0.28 || stress > 0.72 ? "warning" : "holding";
-      label = "HOLDING";
-      meterScale = remaining;
-    } else if (player && player.grabCooldown > 0) {
-      state = "cooldown";
-      label = "GRAB";
-      meterScale = Math.min(
-        player.grabCooldown / Math.max(world.config.grabCooldownSeconds, 0.01),
-        1,
-      );
-    } else if (grabbableTargetId) {
-      state = "ready";
-      label = "GRAB!";
-      meterScale = 1;
-    } else if (grabFeedbackTimer > 0) {
-      state = "miss";
-      label = "TOO FAR";
-      meterScale = 0;
-    }
-
-    const visualKey = `${state}:${label}`;
-    if (visualKey !== lastGrabVisualKey) {
-      grabBtn.dataset.state = state;
-      grabLabel.textContent = label;
-      lastGrabVisualKey = visualKey;
-    }
-    grabMeter.style.transform = `scaleX(${meterScale.toFixed(3)})`;
-  };
 
   syncMatchHudUI();
   const fixedDt = DEFAULT_PHYSICS_CONFIG.fixedDt;
@@ -1311,14 +1240,6 @@ function mountArena(canvas: HTMLCanvasElement): void {
             sound.playCollision(col.impactSpeed);
           }
 
-          for (let i = 0; i < step.grabBreaks.length; i++) {
-            const brk = step.grabBreaks[i];
-            spawnGrabBreakFx(fx, dojoWorld, brk);
-            if (brk.reason === "force_break" || brk.reason === "timeout") {
-              sound.playGrabBreak();
-            }
-          }
-
           sampleBodyMotionFx(fx, dojoWorld, fixedDt);
 
           if (step.ringOuts.length > 0) {
@@ -1363,8 +1284,17 @@ function mountArena(canvas: HTMLCanvasElement): void {
                 botRes.pullResult.leverFraction >= 0.14,
               );
             }
-          } else if (botRes.action === "grab_start") {
-            sound.playGrabStart();
+          } else if (botRes.throwResult?.applied) {
+            const cpuBody = findBody(match.world, MATCH_OPPONENT_ID);
+            const playerBody = findBody(match.world, MATCH_PLAYER_ID);
+            if (cpuBody && playerBody) {
+              spawnThrowFx(fx, cpuBody, playerBody, botRes.throwResult);
+              sound.playThrow(
+                botRes.throwResult.strength,
+                botRes.throwResult.leverFraction >= 0.14,
+                botRes.throwResult.slipped,
+              );
+            }
           }
 
           const matchStep = stepMatch(match, fixedDt);
@@ -1374,14 +1304,6 @@ function mountArena(canvas: HTMLCanvasElement): void {
               const col = matchStep.step.collisions[i];
               spawnCollisionFx(fx, col);
               sound.playCollision(col.impactSpeed);
-            }
-
-            for (let i = 0; i < matchStep.step.grabBreaks.length; i++) {
-              const brk = matchStep.step.grabBreaks[i];
-              spawnGrabBreakFx(fx, match.world, brk);
-              if (brk.reason === "force_break" || brk.reason === "timeout") {
-                sound.playGrabBreak();
-              }
             }
 
             for (let i = 0; i < matchStep.step.ringOuts.length; i++) {
@@ -1441,11 +1363,10 @@ function mountArena(canvas: HTMLCanvasElement): void {
       }
     }
 
-    stepFx(fx, frameDt);
+    // Immediately break an active throw into a weak slipped tug if the opponent moved out of reach
+    controller.checkThrowReach();
 
-    if (grabFeedbackTimer > 0) {
-      grabFeedbackTimer = Math.max(0, grabFeedbackTimer - frameDt);
-    }
+    stepFx(fx, frameDt);
 
     if (bannerHideTimer !== null) {
       bannerHideTimer -= frameDt;
@@ -1463,13 +1384,13 @@ function mountArena(canvas: HTMLCanvasElement): void {
 
     const activeWorld = getActiveWorld();
     const activePlayerId = getActivePlayerId();
-    const grabbableTarget = isInputEnabled()
-      ? findGrabbableTarget(activeWorld, activePlayerId)
-      : null;
-    const grabbableTargetId = grabbableTarget?.id ?? null;
+    const activePlayer = findBody(activeWorld, activePlayerId);
+    const throwableTargetIds =
+      isInputEnabled() && activePlayer && activePlayer.throwCooldown <= 0
+        ? findThrowableTargets(activeWorld, activePlayerId).map((b) => b.id)
+        : [];
 
     syncCountdownUI();
-    syncGrabButtonUI(grabbableTargetId);
 
     const playerLabel = getPlayerDisplayName().toUpperCase();
     let bodyLabels: Record<string, string>;
@@ -1513,7 +1434,7 @@ function mountArena(canvas: HTMLCanvasElement): void {
       aim: controller.getAimOverlay(),
       impacts: [],
       fx,
-      grabbableTargetId,
+      throwableTargetIds,
       bodyLabels,
       bodyStyles,
     });

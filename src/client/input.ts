@@ -1,81 +1,143 @@
 import {
   computePullPreview,
+  computeThrowPreview,
   findBody,
-  getActiveGrab,
+  findThrowableTargets,
+  isWithinThrowReach,
+  type Body,
   type PullInput,
+  type ThrowInput,
   type Vec2,
   type WorldState,
 } from "../shared/physics";
 import { screenToWorld, type AimOverlay, type ArenaTransform } from "./renderer";
 
+export type DragKind = "dash" | "throw";
+
 export interface ActiveDrag {
+  kind: DragKind;
   pointerId: number;
   pointerType: string;
-  bodyId: string;
+  /** Controlled wrestler ID. */
+  playerId: string;
+  /** Body being pulled (`playerId` for dash, opponent/dummy ID for throw). */
+  targetId: string;
   startWorld: Vec2;
   currentWorld: Vec2;
-  /** Offset from body center where the pointer originally pressed. */
+  /** Offset from target body center where the pointer originally pressed. */
   anchorOffset: Vec2;
 }
 
 export interface PullControllerOptions {
   canvas: HTMLCanvasElement;
-  grabButton?: HTMLButtonElement | null;
   getWorld: () => WorldState;
   getTransform: () => ArenaTransform;
   getControlledBodyId: () => string;
   isInputEnabled?: () => boolean;
   onPull: (input: PullInput) => void;
-  onGrabStart?: () => void;
-  onGrabRelease?: () => void;
+  onThrow: (input: ThrowInput) => void;
+  onThrowSlipEmpty?: (throwerId: string, targetId: string) => void;
 }
 
 /**
- * Hit-test helper (generous on touch and while holding a grab so edges are easy to pull).
+ * Generous circular hit-test helper (wider on touch so edges are easy to aim).
  */
-export function isWithinGrabHitArea(
+export function isWithinBodyHitArea(
   point: Vec2,
   bodyCenter: Vec2,
   bodyRadius: number,
   pointerType: string,
-  isGrabbing: boolean = false,
 ): boolean {
-  const multiplier =
-    pointerType === "touch" ? 1.6 : isGrabbing ? 1.45 : 1.3;
+  const multiplier = pointerType === "touch" ? 1.6 : 1.3;
   const hitRadius = bodyRadius * multiplier;
   const dx = point.x - bodyCenter.x;
   const dy = point.y - bodyCenter.y;
   return dx * dx + dy * dy <= hitRadius * hitRadius;
 }
 
+/**
+ * Determine whether a pointer press starts a self-dash or a close-range throw on an in-reach target.
+ * Strictly inside a body takes priority over a neighbor's generous halo; ties break by normalized distance.
+ */
+export function pickDragTarget(
+  world: WorldState,
+  playerId: string,
+  point: Vec2,
+  pointerType: string,
+): { kind: DragKind; body: Body } | null {
+  const player = findBody(world, playerId);
+  if (!player || player.isStatic || player.outOfRing) {
+    return null;
+  }
+
+  const throwables = findThrowableTargets(world, playerId);
+  const candidates: Array<{ kind: DragKind; body: Body }> = [
+    { kind: "dash", body: player },
+    ...throwables.map((body) => ({ kind: "throw" as const, body })),
+  ];
+
+  // Pass 1: strict interior hit (dist <= radius)
+  let bestStrict: { kind: DragKind; body: Body; score: number } | null = null;
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
+    const dist = Math.hypot(point.x - c.body.x, point.y - c.body.y);
+    if (dist <= c.body.radius) {
+      const score = dist / Math.max(c.body.radius, 1);
+      if (!bestStrict || score < bestStrict.score) {
+        bestStrict = { kind: c.kind, body: c.body, score };
+      }
+    }
+  }
+  if (bestStrict) {
+    return { kind: bestStrict.kind, body: bestStrict.body };
+  }
+
+  // Pass 2: generous rim halo hit
+  let bestHalo: { kind: DragKind; body: Body; score: number } | null = null;
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
+    if (
+      !isWithinBodyHitArea(
+        point,
+        { x: c.body.x, y: c.body.y },
+        c.body.radius,
+        pointerType,
+      )
+    ) {
+      continue;
+    }
+    const dist = Math.hypot(point.x - c.body.x, point.y - c.body.y);
+    const score = dist / Math.max(c.body.radius, 1);
+    if (!bestHalo || score < bestHalo.score) {
+      bestHalo = { kind: c.kind, body: c.body, score };
+    }
+  }
+
+  return bestHalo ? { kind: bestHalo.kind, body: bestHalo.body } : null;
+}
+
 export class DirectPullController {
   private readonly canvas: HTMLCanvasElement;
-  private readonly grabButton: HTMLButtonElement | null;
   private readonly getWorld: () => WorldState;
   private readonly getTransform: () => ArenaTransform;
   private readonly getControlledBodyId: () => string;
   private readonly isInputEnabled?: () => boolean;
   private readonly onPull: (input: PullInput) => void;
-  private readonly onGrabStart?: () => void;
-  private readonly onGrabRelease?: () => void;
+  private readonly onThrow: (input: ThrowInput) => void;
+  private readonly onThrowSlipEmpty?: (throwerId: string, targetId: string) => void;
 
   private activeDrag: ActiveDrag | null = null;
-  private activeGrabSources = new Set<string>();
-  private grabButtonPointerId: number | null = null;
   private capturedCanvasPointerId: number | null = null;
-  private mouseLeftDown = false;
-  private mouseRightDown = false;
 
   constructor(options: PullControllerOptions) {
     this.canvas = options.canvas;
-    this.grabButton = options.grabButton ?? null;
     this.getWorld = options.getWorld;
     this.getTransform = options.getTransform;
     this.getControlledBodyId = options.getControlledBodyId;
     this.isInputEnabled = options.isInputEnabled;
     this.onPull = options.onPull;
-    this.onGrabStart = options.onGrabStart;
-    this.onGrabRelease = options.onGrabRelease;
+    this.onThrow = options.onThrow;
+    this.onThrowSlipEmpty = options.onThrowSlipEmpty;
 
     this.canvas.addEventListener("pointerdown", this.handleCanvasPointerDown);
     this.canvas.addEventListener("pointermove", this.handleCanvasPointerMove);
@@ -83,49 +145,80 @@ export class DirectPullController {
     this.canvas.addEventListener("pointercancel", this.handleCanvasPointerCancel);
     this.canvas.addEventListener("lostpointercapture", this.handleCanvasLostCapture);
 
-    if (this.grabButton) {
-      this.grabButton.addEventListener("pointerdown", this.handleGrabButtonDown);
-      this.grabButton.addEventListener("pointerup", this.handleGrabButtonUp);
-      this.grabButton.addEventListener("pointercancel", this.handleGrabButtonUp);
-      this.grabButton.addEventListener("lostpointercapture", this.handleGrabButtonUp);
+    window.addEventListener("pointerup", this.handleWindowPointerUp);
+    window.addEventListener("blur", this.handleWindowBlur);
+  }
+
+  /**
+   * Called every animation frame while aiming so a throw immediately snaps into a weak
+   * slipped tug the moment the opponent moves out of allowed throw reach.
+   */
+  public checkThrowReach(): void {
+    if (!this.activeDrag || this.activeDrag.kind !== "throw") return;
+    if (!this.isEnabled()) {
+      this.cancel();
+      return;
     }
 
-    window.addEventListener("pointerup", this.handleWindowMouseUp);
-    window.addEventListener("keydown", this.handleKeyDown);
-    window.addEventListener("keyup", this.handleKeyUp);
-    window.addEventListener("blur", this.handleWindowBlur);
+    const world = this.getWorld();
+    const thrower = findBody(world, this.activeDrag.playerId);
+    const target = findBody(world, this.activeDrag.targetId);
+
+    if (
+      !thrower ||
+      !target ||
+      !isWithinThrowReach(thrower, target, world.config.throwReach)
+    ) {
+      this.breakThrowWithSlip(world);
+    }
   }
 
   public getAimOverlay(): AimOverlay | null {
     if (!this.activeDrag || !this.isEnabled()) return null;
     const world = this.getWorld();
-    const body = findBody(world, this.activeDrag.bodyId);
-    if (!body) return null;
+    const drag = this.activeDrag;
 
     const pullVector: Vec2 = {
-      x: this.activeDrag.currentWorld.x - this.activeDrag.startWorld.x,
-      y: this.activeDrag.currentWorld.y - this.activeDrag.startWorld.y,
+      x: drag.currentWorld.x - drag.startWorld.x,
+      y: drag.currentWorld.y - drag.startWorld.y,
     };
 
-    const preview = computePullPreview(
-      body,
-      this.activeDrag.anchorOffset,
+    if (drag.kind === "dash") {
+      const body = findBody(world, drag.targetId);
+      if (!body) return null;
+      const preview = computePullPreview(
+        body,
+        drag.anchorOffset,
+        pullVector,
+        world.config,
+      );
+      return {
+        kind: "dash",
+        bodyId: body.id,
+        preview,
+      };
+    }
+
+    const thrower = findBody(world, drag.playerId);
+    const target = findBody(world, drag.targetId);
+    if (!thrower || !target) return null;
+    const preview = computeThrowPreview(
+      thrower,
+      target,
+      drag.anchorOffset,
       pullVector,
       world.config,
-      Boolean(getActiveGrab(world, body.id)),
     );
-
     return {
-      bodyId: body.id,
+      kind: "throw",
+      throwerId: thrower.id,
+      targetId: target.id,
       preview,
     };
   }
 
   public cancel(): void {
     this.activeDrag = null;
-    this.mouseLeftDown = false;
-    this.mouseRightDown = false;
-
     if (this.capturedCanvasPointerId !== null) {
       const pid = this.capturedCanvasPointerId;
       this.capturedCanvasPointerId = null;
@@ -137,22 +230,6 @@ export class DirectPullController {
         // Ignore if pointer capture is already released by the browser.
       }
     }
-
-    if (this.grabButton && this.grabButtonPointerId !== null) {
-      try {
-        if (this.grabButton.hasPointerCapture(this.grabButtonPointerId)) {
-          this.grabButton.releasePointerCapture(this.grabButtonPointerId);
-        }
-      } catch {
-        // Ignore if already released.
-      }
-      this.grabButtonPointerId = null;
-    }
-
-    if (this.activeGrabSources.size > 0) {
-      this.activeGrabSources.clear();
-      this.onGrabRelease?.();
-    }
   }
 
   public destroy(): void {
@@ -163,16 +240,7 @@ export class DirectPullController {
     this.canvas.removeEventListener("pointercancel", this.handleCanvasPointerCancel);
     this.canvas.removeEventListener("lostpointercapture", this.handleCanvasLostCapture);
 
-    if (this.grabButton) {
-      this.grabButton.removeEventListener("pointerdown", this.handleGrabButtonDown);
-      this.grabButton.removeEventListener("pointerup", this.handleGrabButtonUp);
-      this.grabButton.removeEventListener("pointercancel", this.handleGrabButtonUp);
-      this.grabButton.removeEventListener("lostpointercapture", this.handleGrabButtonUp);
-    }
-
-    window.removeEventListener("pointerup", this.handleWindowMouseUp);
-    window.removeEventListener("keydown", this.handleKeyDown);
-    window.removeEventListener("keyup", this.handleKeyUp);
+    window.removeEventListener("pointerup", this.handleWindowPointerUp);
     window.removeEventListener("blur", this.handleWindowBlur);
   }
 
@@ -180,19 +248,28 @@ export class DirectPullController {
     return this.isInputEnabled ? this.isInputEnabled() : true;
   }
 
-  private addGrabSource(source: string): void {
-    if (!this.isEnabled()) return;
-    const wasEmpty = this.activeGrabSources.size === 0;
-    this.activeGrabSources.add(source);
-    if (wasEmpty) {
-      this.onGrabStart?.();
-    }
-  }
+  private breakThrowWithSlip(world: WorldState): void {
+    const drag = this.activeDrag;
+    if (!drag || drag.kind !== "throw") return;
 
-  private removeGrabSource(source: string): void {
-    if (!this.activeGrabSources.delete(source)) return;
-    if (this.activeGrabSources.size === 0) {
-      this.onGrabRelease?.();
+    this.activeDrag = null;
+    this.releaseCanvasPointer(drag.pointerId);
+
+    const pullVector: Vec2 = {
+      x: drag.currentWorld.x - drag.startWorld.x,
+      y: drag.currentWorld.y - drag.startWorld.y,
+    };
+
+    if (Math.hypot(pullVector.x, pullVector.y) >= world.config.minPullDistance) {
+      this.onThrow({
+        throwerId: drag.playerId,
+        targetId: drag.targetId,
+        anchorOffset: drag.anchorOffset,
+        pullVector,
+        slipped: true,
+      });
+    } else {
+      this.onThrowSlipEmpty?.(drag.playerId, drag.targetId);
     }
   }
 
@@ -231,104 +308,81 @@ export class DirectPullController {
     if (this.activeDrag || !this.isEnabled()) return;
 
     const world = this.getWorld();
-    const bodyId = this.getControlledBodyId();
-    const body = findBody(world, bodyId);
-    if (!body || body.outOfRing || body.isStatic) return;
-
+    const playerId = this.getControlledBodyId();
     const startWorld = this.getPointerWorld(e);
-    const isGrabbing = Boolean(getActiveGrab(world, bodyId));
-    if (
-      !isWithinGrabHitArea(
-        startWorld,
-        { x: body.x, y: body.y },
-        body.radius,
-        e.pointerType,
-        isGrabbing,
-      )
-    ) {
-      return;
-    }
+    const picked = pickDragTarget(world, playerId, startWorld, e.pointerType);
+    if (!picked) return;
 
     this.activeDrag = {
+      kind: picked.kind,
       pointerId: e.pointerId,
       pointerType: e.pointerType,
-      bodyId,
+      playerId,
+      targetId: picked.body.id,
       startWorld,
       currentWorld: startWorld,
       anchorOffset: {
-        x: startWorld.x - body.x,
-        y: startWorld.y - body.y,
+        x: startWorld.x - picked.body.x,
+        y: startWorld.y - picked.body.y,
       },
     };
   }
 
   private finishDrag(e: PointerEvent): void {
-    if (!this.activeDrag) return;
-    if (
-      this.activeDrag.pointerType !== "mouse" &&
-      e.pointerId !== this.activeDrag.pointerId
-    ) {
-      return;
-    }
+    if (!this.activeDrag || e.pointerId !== this.activeDrag.pointerId) return;
 
     const currentWorld = this.getPointerWorld(e);
     const drag = this.activeDrag;
     this.activeDrag = null;
+    this.releaseCanvasPointer(e.pointerId);
 
-    this.onPull({
-      bodyId: drag.bodyId,
-      anchorOffset: drag.anchorOffset,
-      pullVector: {
-        x: currentWorld.x - drag.startWorld.x,
-        y: currentWorld.y - drag.startWorld.y,
-      },
-    });
-  }
+    const pullVector: Vec2 = {
+      x: currentWorld.x - drag.startWorld.x,
+      y: currentWorld.y - drag.startWorld.y,
+    };
 
-  /**
-   * Synchronize mouse button transitions across W3C chorded pointer events:
-   * pressing/releasing a second mouse button fires `pointermove` (not `pointerdown`/`pointerup`),
-   * so we inspect the `e.buttons` bitmask on every mouse pointer event.
-   */
-  private syncMouseChord(e: PointerEvent): void {
-    const leftNow = (e.buttons & 1) !== 0;
-    const rightNow = (e.buttons & 2) !== 0;
-
-    if (rightNow && !this.mouseRightDown) {
-      this.mouseRightDown = true;
-      this.addGrabSource("mouse-right");
-    } else if (!rightNow && this.mouseRightDown) {
-      this.mouseRightDown = false;
-      this.removeGrabSource("mouse-right");
-    }
-
-    if (leftNow && !this.mouseLeftDown) {
-      this.mouseLeftDown = true;
-      this.tryStartDrag(e);
-    } else if (!leftNow && this.mouseLeftDown) {
-      this.mouseLeftDown = false;
-      this.finishDrag(e);
-    } else if (leftNow && this.activeDrag && this.activeDrag.pointerType === "mouse") {
-      this.activeDrag.currentWorld = this.getPointerWorld(e);
-    }
-
-    if (leftNow || rightNow) {
-      this.captureCanvasPointer(e.pointerId);
-    } else {
-      this.releaseCanvasPointer(e.pointerId);
-    }
-  }
-
-  private readonly handleCanvasPointerDown = (e: PointerEvent): void => {
-    if (e.pointerType === "mouse") {
-      if (e.button === 2) {
-        e.preventDefault();
-      }
-      this.syncMouseChord(e);
+    if (drag.kind === "dash") {
+      this.onPull({
+        bodyId: drag.targetId,
+        anchorOffset: drag.anchorOffset,
+        pullVector,
+      });
       return;
     }
 
-    // Touch / pen: each finger has a unique pointerId.
+    const world = this.getWorld();
+    const thrower = findBody(world, drag.playerId);
+    const target = findBody(world, drag.targetId);
+    const inReach =
+      Boolean(thrower && target) &&
+      isWithinThrowReach(thrower!, target!, world.config.throwReach);
+
+    if (!inReach) {
+      if (Math.hypot(pullVector.x, pullVector.y) >= world.config.minPullDistance) {
+        this.onThrow({
+          throwerId: drag.playerId,
+          targetId: drag.targetId,
+          anchorOffset: drag.anchorOffset,
+          pullVector,
+          slipped: true,
+        });
+      } else {
+        this.onThrowSlipEmpty?.(drag.playerId, drag.targetId);
+      }
+      return;
+    }
+
+    this.onThrow({
+      throwerId: drag.playerId,
+      targetId: drag.targetId,
+      anchorOffset: drag.anchorOffset,
+      pullVector,
+    });
+  }
+
+  private readonly handleCanvasPointerDown = (e: PointerEvent): void => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+
     this.tryStartDrag(e);
     if (this.activeDrag && this.activeDrag.pointerId === e.pointerId) {
       this.captureCanvasPointer(e.pointerId);
@@ -336,38 +390,23 @@ export class DirectPullController {
   };
 
   private readonly handleCanvasPointerMove = (e: PointerEvent): void => {
-    if (e.pointerType === "mouse") {
-      if (this.mouseLeftDown || this.mouseRightDown || (e.buttons & 3) !== 0) {
-        this.syncMouseChord(e);
-      }
+    if (!this.activeDrag || e.pointerId !== this.activeDrag.pointerId) return;
+    if (e.pointerType === "mouse" && (e.buttons & 1) === 0) {
+      this.finishDrag(e);
       return;
     }
-
-    if (!this.activeDrag || e.pointerId !== this.activeDrag.pointerId) return;
     this.activeDrag.currentWorld = this.getPointerWorld(e);
+    if (this.activeDrag.kind === "throw") {
+      this.checkThrowReach();
+    }
   };
 
   private readonly handleCanvasPointerUp = (e: PointerEvent): void => {
-    if (e.pointerType === "mouse") {
-      this.syncMouseChord(e);
-      return;
-    }
-
-    if (!this.activeDrag || e.pointerId !== this.activeDrag.pointerId) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     this.finishDrag(e);
-    this.releaseCanvasPointer(e.pointerId);
   };
 
   private readonly handleCanvasPointerCancel = (e: PointerEvent): void => {
-    if (e.pointerType === "mouse") {
-      this.mouseLeftDown = false;
-      this.mouseRightDown = false;
-      this.activeDrag = null;
-      this.removeGrabSource("mouse-right");
-      this.releaseCanvasPointer(e.pointerId);
-      return;
-    }
-
     if (this.activeDrag && e.pointerId === this.activeDrag.pointerId) {
       this.activeDrag = null;
       this.releaseCanvasPointer(e.pointerId);
@@ -378,68 +417,15 @@ export class DirectPullController {
     if (this.capturedCanvasPointerId === e.pointerId) {
       this.capturedCanvasPointerId = null;
     }
-    if (e.pointerType !== "mouse" && this.activeDrag?.pointerId === e.pointerId) {
+    if (this.activeDrag?.pointerId === e.pointerId) {
       this.activeDrag = null;
     }
   };
 
-  private readonly handleWindowMouseUp = (e: PointerEvent): void => {
-    if (e.pointerType !== "mouse") return;
-    if (!this.mouseLeftDown && !this.mouseRightDown) return;
-    this.syncMouseChord(e);
-  };
-
-  private readonly handleGrabButtonDown = (e: PointerEvent): void => {
+  private readonly handleWindowPointerUp = (e: PointerEvent): void => {
+    if (!this.activeDrag || e.pointerId !== this.activeDrag.pointerId) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    e.preventDefault();
-    this.grabButtonPointerId = e.pointerId;
-    try {
-      this.grabButton?.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore if unsupported.
-    }
-    this.addGrabSource("grab-button");
-  };
-
-  private readonly handleGrabButtonUp = (e: PointerEvent): void => {
-    if (
-      this.grabButtonPointerId !== null &&
-      e.pointerId !== this.grabButtonPointerId
-    ) {
-      return;
-    }
-    this.grabButtonPointerId = null;
-    try {
-      if (this.grabButton?.hasPointerCapture(e.pointerId)) {
-        this.grabButton.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      // Ignore if already released.
-    }
-    this.removeGrabSource("grab-button");
-  };
-
-  private readonly handleKeyDown = (e: KeyboardEvent): void => {
-    if (e.repeat) return;
-    if (
-      e.target instanceof HTMLElement &&
-      (e.target.tagName === "INPUT" ||
-        e.target.tagName === "TEXTAREA" ||
-        e.target.tagName === "SELECT" ||
-        e.target.isContentEditable)
-    ) {
-      return;
-    }
-    if (e.code === "Space" || e.key === "g" || e.key === "G") {
-      e.preventDefault();
-      this.addGrabSource(`key-${e.code}`);
-    }
-  };
-
-  private readonly handleKeyUp = (e: KeyboardEvent): void => {
-    if (e.code === "Space" || e.key === "g" || e.key === "G") {
-      this.removeGrabSource(`key-${e.code}`);
-    }
+    this.finishDrag(e);
   };
 
   private readonly handleWindowBlur = (): void => {

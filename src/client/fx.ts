@@ -1,4 +1,10 @@
-import type { Body, CollisionEvent, GrabBreakEvent, PullResult, WorldState } from "../shared/physics";
+import type {
+  Body,
+  CollisionEvent,
+  PullResult,
+  ThrowResult,
+  WorldState,
+} from "../shared/physics";
 
 export const MAX_PARTICLES = 140;
 export const MAX_SHOCKWAVES = 24;
@@ -162,6 +168,186 @@ export function spawnDashFx(
   }
 }
 
+export interface ThrowFxParams {
+  strength: number;
+  leverFraction: number;
+  slipped: boolean;
+  targetDeltaVx: number;
+  targetDeltaVy: number;
+  targetDeltaAngularVelocity: number;
+  throwerDeltaVx: number;
+  throwerDeltaVy: number;
+}
+
+/**
+ * Spawn directional heave burst, bracing clay dust under the thrower, and slip-snap cues
+ * when a wrestler throws (or glances/slips) an opponent.
+ */
+export function spawnThrowFx(
+  fx: FxState,
+  thrower: Body,
+  target: Body,
+  result: Pick<ThrowResult, keyof ThrowFxParams> | ThrowFxParams,
+): void {
+  const midX = (thrower.x + target.x) / 2;
+  const midY = (thrower.y + target.y) / 2;
+
+  const throwSpeed = Math.hypot(result.targetDeltaVx, result.targetDeltaVy);
+  const dirX = throwSpeed > 1 ? result.targetDeltaVx / throwSpeed : 1;
+  const dirY = throwSpeed > 1 ? result.targetDeltaVy / throwSpeed : 0;
+  const perpX = -dirY;
+  const perpY = dirX;
+
+  if (result.slipped) {
+    // Crisp slip-snap burst at the grip midpoint so a broken throw feels tactile
+    pushShockwave(fx, {
+      x: midX,
+      y: midY,
+      age: 0,
+      maxAge: 0.2,
+      maxRadius: 24 + result.strength * 10,
+      color: "#f59e0b",
+      lineWidth: 2.6,
+    });
+
+    for (let i = 0; i < 6; i++) {
+      const spread = (fx.rng() - 0.5) * 1.4;
+      const speed = 55 + fx.rng() * 95;
+      const vx = (dirX + perpX * spread) * speed;
+      const vy = (dirY + perpY * spread) * speed;
+      pushParticle(fx, {
+        kind: "spark",
+        x: midX + (fx.rng() - 0.5) * 8,
+        y: midY + (fx.rng() - 0.5) * 8,
+        vx,
+        vy,
+        radius: 1.8 + fx.rng() * 1.6,
+        age: 0,
+        maxAge: 0.16 + fx.rng() * 0.12,
+        color: i % 2 === 0 ? "#fde68a" : "#d8b4fe",
+      });
+    }
+
+    addScreenShake(fx, 0.14);
+    return;
+  }
+
+  // Full throw: vibrant violet/magenta heave shockwave + launch streaks
+  pushShockwave(fx, {
+    x: target.x,
+    y: target.y,
+    age: 0,
+    maxAge: 0.26 + result.strength * 0.08,
+    maxRadius: target.radius + 18 + result.strength * 24,
+    color: result.strength > 0.72 ? "#e879f9" : "#c084fc",
+    lineWidth: 3 + result.strength * 2,
+  });
+
+  // Directional fling sparks streaming along the throw vector
+  const sparkCount = Math.round(6 + result.strength * 8);
+  for (let i = 0; i < sparkCount; i++) {
+    const spread = (fx.rng() - 0.5) * 0.95;
+    const speed = 90 + fx.rng() * (135 + result.strength * 145);
+    const sDirX = dirX + perpX * spread;
+    const sDirY = dirY + perpY * spread;
+    const norm = Math.hypot(sDirX, sDirY) || 1;
+
+    pushParticle(fx, {
+      kind: "spark",
+      x: midX + (fx.rng() - 0.5) * 14,
+      y: midY + (fx.rng() - 0.5) * 14,
+      vx: (sDirX / norm) * speed,
+      vy: (sDirY / norm) * speed,
+      radius: 2 + fx.rng() * (1.8 + result.strength * 1.5),
+      age: 0,
+      maxAge: 0.16 + fx.rng() * 0.16,
+      color: i % 3 === 0 ? "#ffffff" : i % 2 === 0 ? "#e879f9" : "#c084fc",
+    });
+  }
+
+  // Bracing clay dust kicked up under the thrower's planted feet
+  const dustCount = Math.round(5 + result.strength * 5);
+  for (let i = 0; i < dustCount; i++) {
+    const spread = (fx.rng() - 0.5) * 1.25;
+    const speed = 30 + fx.rng() * (55 + result.strength * 50);
+    const dDirX = dirX + perpX * spread;
+    const dDirY = dirY + perpY * spread;
+    const norm = Math.hypot(dDirX, dDirY) || 1;
+    const spawnDist = thrower.radius * (0.45 + fx.rng() * 0.45);
+
+    pushParticle(fx, {
+      kind: "dust",
+      x: thrower.x + dirX * spawnDist + perpX * (fx.rng() - 0.5) * thrower.radius * 0.7,
+      y: thrower.y + dirY * spawnDist + perpY * (fx.rng() - 0.5) * thrower.radius * 0.7,
+      vx: (dDirX / norm) * speed,
+      vy: (dDirY / norm) * speed,
+      radius: 4 + fx.rng() * (4.2 + result.strength * 3.2),
+      age: 0,
+      maxAge: 0.28 + fx.rng() * 0.22,
+      color: fx.rng() > 0.45 ? "#e9caa0" : "#d4a86e",
+    });
+  }
+
+  // Initial violet launch halo + spin arc on off-center throws
+  pushTrail(fx, {
+    kind: "dash",
+    x: target.x,
+    y: target.y,
+    radius: target.radius * 0.96,
+    angle: Math.atan2(dirY, dirX),
+    sweep: Math.PI * 2,
+    spinSign: 1,
+    age: 0,
+    maxAge: 0.22,
+    color: "rgba(216, 180, 254, 0.72)",
+  });
+
+  if (result.leverFraction >= 0.14 && Math.abs(result.targetDeltaAngularVelocity) >= 1.5) {
+    const spinSign: 1 | -1 = result.targetDeltaAngularVelocity >= 0 ? 1 : -1;
+    pushTrail(fx, {
+      kind: "spin",
+      x: target.x,
+      y: target.y,
+      radius: target.radius + 8,
+      angle: target.angle,
+      sweep: Math.min(2.2, 0.85 + Math.abs(result.targetDeltaAngularVelocity) * 0.14),
+      spinSign,
+      age: 0,
+      maxAge: 0.28,
+      color: "#e879f9",
+    });
+  }
+
+  addScreenShake(fx, 0.18 + result.strength * 0.26);
+}
+
+/**
+ * Light visual puff when a throw aim breaks out of reach before passing minPullDistance.
+ */
+export function spawnThrowSlipPuff(
+  fx: FxState,
+  thrower: Body,
+  target: Body,
+): void {
+  const midX = (thrower.x + target.x) / 2;
+  const midY = (thrower.y + target.y) / 2;
+  for (let i = 0; i < 4; i++) {
+    const angle = fx.rng() * Math.PI * 2;
+    const speed = 35 + fx.rng() * 55;
+    pushParticle(fx, {
+      kind: "spark",
+      x: midX,
+      y: midY,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      radius: 1.6 + fx.rng() * 1.2,
+      age: 0,
+      maxAge: 0.14 + fx.rng() * 0.08,
+      color: "#e9d5ff",
+    });
+  }
+}
+
 /**
  * Spawn sparks, shockwave ring, clay dust, and subtle screen shake for a body collision.
  */
@@ -226,54 +412,6 @@ export function spawnCollisionFx(
 }
 
 /**
- * Spawn visual burst when a belt grab snaps under high tension or times out.
- */
-export function spawnGrabBreakFx(
-  fx: FxState,
-  world: WorldState,
-  event: GrabBreakEvent,
-): void {
-  const grabber = world.bodies.find((b) => b.id === event.grabberId);
-  const target = world.bodies.find((b) => b.id === event.targetId);
-  if (!grabber || !target) return;
-
-  const midX = (grabber.x + target.x) / 2;
-  const midY = (grabber.y + target.y) / 2;
-  const isSnap = event.reason === "force_break";
-
-  pushShockwave(fx, {
-    x: midX,
-    y: midY,
-    age: 0,
-    maxAge: 0.24,
-    maxRadius: isSnap ? 34 : 22,
-    color: isSnap ? "#f87171" : "#fbbf24",
-    lineWidth: isSnap ? 3.5 : 2.2,
-  });
-
-  const count = isSnap ? 8 : 4;
-  for (let i = 0; i < count; i++) {
-    const angle = fx.rng() * Math.PI * 2;
-    const speed = 60 + fx.rng() * (isSnap ? 140 : 80);
-    pushParticle(fx, {
-      kind: "spark",
-      x: midX,
-      y: midY,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      radius: 2 + fx.rng() * 2,
-      age: 0,
-      maxAge: 0.18 + fx.rng() * 0.14,
-      color: isSnap ? "#fca5a5" : "#fde68a",
-    });
-  }
-
-  if (isSnap) {
-    addScreenShake(fx, 0.28);
-  }
-}
-
-/**
  * Spawn a dramatic clay cloud & shockwave when a body crosses out of the ring.
  */
 export function spawnRingOutFx(fx: FxState, body: Body): void {
@@ -307,7 +445,7 @@ export function spawnRingOutFx(fx: FxState, body: Body): void {
 }
 
 /**
- * Sample high-speed dash afterimages, fast spin arcs, and clay skid puffs from live bodies.
+ * Sample high-speed dash afterimages, airborne throw trails, fast spin arcs, and clay skid puffs.
  */
 export function sampleBodyMotionFx(
   fx: FxState,
@@ -324,23 +462,28 @@ export function sampleBodyMotionFx(
 
     const speed = Math.hypot(body.vx, body.vy);
     const absSpin = Math.abs(body.angularVelocity);
+    const isThrown = body.thrownTimer > 0;
 
-    // High-speed dash ghost ring + light sand kick-up
-    if (speed > 215 && !body.outOfRing) {
+    // High-speed dash ghost ring (or violet airborne heave ring when thrown)
+    if ((speed > 215 || (isThrown && speed > 120)) && !body.outOfRing) {
       pushTrail(fx, {
         kind: "dash",
         x: body.x,
         y: body.y,
-        radius: body.radius * 0.92,
+        radius: body.radius * (isThrown ? 0.98 : 0.92),
         angle: Math.atan2(body.vy, body.vx),
         sweep: Math.PI * 2,
         spinSign: 1,
         age: 0,
-        maxAge: 0.17,
-        color: body.kind === "wrestler" ? "rgba(255, 243, 214, 0.5)" : "rgba(229, 190, 133, 0.45)",
+        maxAge: isThrown ? 0.21 : 0.17,
+        color: isThrown
+          ? "rgba(216, 180, 254, 0.62)"
+          : body.kind === "wrestler"
+            ? "rgba(255, 243, 214, 0.5)"
+            : "rgba(229, 190, 133, 0.45)",
       });
 
-      if (fx.rng() < 0.65) {
+      if (!isThrown && fx.rng() < 0.65) {
         const backX = -body.vx / speed;
         const backY = -body.vy / speed;
         pushParticle(fx, {
@@ -357,7 +500,7 @@ export function sampleBodyMotionFx(
       }
     }
 
-    // Fast spin ribbon arc (makes off-center spin pulls & belt-whips immediately legible!)
+    // Fast spin ribbon arc
     if (absSpin > 4.2) {
       const spinSign: 1 | -1 = body.angularVelocity >= 0 ? 1 : -1;
       const intensity = Math.min((absSpin - 4.2) / 14, 1);
@@ -371,7 +514,11 @@ export function sampleBodyMotionFx(
         spinSign,
         age: 0,
         maxAge: 0.16 + intensity * 0.08,
-        color: intensity > 0.55 ? "#38bdf8" : "#fde68a",
+        color: isThrown
+          ? "#e879f9"
+          : intensity > 0.55
+            ? "#38bdf8"
+            : "#fde68a",
       });
     }
   }

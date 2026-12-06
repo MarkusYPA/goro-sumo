@@ -154,46 +154,72 @@ export class SoundEngine {
     }
   }
 
-  public playGrabStart(): void {
+  public playThrow(strength: number, isSpin: boolean, slipped: boolean = false): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "triangle";
-    osc.frequency.setValueAtTime(210, now);
-    osc.frequency.exponentialRampToValueAtTime(340, now + 0.055);
+    const s = Math.min(Math.max(strength, 0.2), 1);
 
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.11, now + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    if (slipped) {
+      // Crisp cloth-slip / tug snap when throw distance broke before release
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(460, now);
+      osc.frequency.exponentialRampToValueAtTime(145, now + 0.09);
 
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.07);
-  }
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.11, now + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
 
-  public playGrabBreak(): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.11);
+      return;
+    }
 
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sawtooth";
-    osc.frequency.setValueAtTime(420, now);
-    osc.frequency.exponentialRampToValueAtTime(110, now + 0.11);
+    // Heavy sumo heave thump (rising lift then release drop)
+    const heave = ctx.createOscillator();
+    const heaveGain = ctx.createGain();
+    heave.type = "triangle";
+    heave.frequency.setValueAtTime(105, now);
+    heave.frequency.exponentialRampToValueAtTime(175 + s * 55, now + 0.055);
+    heave.frequency.exponentialRampToValueAtTime(64, now + 0.18);
 
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.1, now + 0.005);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    heaveGain.gain.setValueAtTime(0.001, now);
+    heaveGain.gain.linearRampToValueAtTime(0.18 * s, now + 0.015);
+    heaveGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
 
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.13);
+    heave.connect(heaveGain);
+    heaveGain.connect(ctx.destination);
+    heave.start(now);
+    heave.stop(now + 0.21);
+
+    // Sweeping fling whoosh
+    const noise = this.createNoiseSource(ctx);
+    if (noise) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(320, now);
+      filter.frequency.exponentialRampToValueAtTime(
+        isSpin ? 1550 : 980 + s * 320,
+        now + 0.17,
+      );
+      filter.Q.value = isSpin ? 2.2 : 1.3;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.14 * s, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(now);
+      noise.stop(now + 0.2);
+    }
   }
 
   /**
