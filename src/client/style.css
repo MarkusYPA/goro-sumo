@@ -194,8 +194,8 @@ body {
   text-transform: uppercase;
 }
 
-.hero-word-sumo {
-  font-size: clamp(2.1rem, 7vw, 3.1rem);
+.hero-word-goro {
+  font-size: clamp(2.2rem, 7.5vw, 3.2rem);
   font-weight: 900;
   letter-spacing: 0.22em;
   color: #fde68a;
@@ -204,10 +204,10 @@ body {
     0 10px 24px rgba(0, 0, 0, 0.6);
 }
 
-.hero-word-dash {
-  font-size: clamp(2.7rem, 10.5vw, 4.45rem);
+.hero-word-sumo {
+  font-size: clamp(3.1rem, 13vw, 4.8rem);
   font-weight: 900;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.08em;
   color: #fff7e6;
   text-shadow:
     0 5px 0 #b91c1c,

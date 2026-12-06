@@ -13,7 +13,7 @@ import {
   stepWorld,
 } from "../src/shared/physics";
 
-describe("Sumo Superdash 2D Physics Engine", () => {
+describe("Goro Sumo 2D Physics Engine", () => {
   describe("direct-pull linear impulse and rotational torque", () => {
     it("applies pure linear velocity and zero spin on a center pull", () => {
       const world = createWorld([createBody({ id: "p1", x: 0, y: 0 })]);

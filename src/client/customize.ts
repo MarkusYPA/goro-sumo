@@ -17,8 +17,8 @@ import {
 import { generateShikona } from "../shared/shikona";
 import { drawWrestlerPreview } from "./renderer";
 
-export const CUSTOMIZATION_STORAGE_KEY = "sumo-superdash:customization";
-export const GUEST_NAME_STORAGE_KEY = "sumo-superdash:guest-name";
+export const CUSTOMIZATION_STORAGE_KEY = "goro-sumo:customization";
+export const GUEST_NAME_STORAGE_KEY = "goro-sumo:guest-name";
 
 export interface CustomizeController {
   getCustomization: () => WrestlerCustomization;

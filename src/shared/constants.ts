@@ -1,4 +1,4 @@
-export const APP_NAME = "Sumo Superdash";
+export const APP_NAME = "Goro Sumo";
 export const APP_VERSION = "0.1.0";
 
 /** Logical arena coordinates (unit-agnostic, scaled cleanly to canvas). */

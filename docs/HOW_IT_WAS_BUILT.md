@@ -1,6 +1,6 @@
-# How Sumo Superdash Was Set Up & How It Works
+# How Goro Sumo Was Set Up & How It Works
 
-This guide explains the architecture, tooling choices, and end-to-end setup behind **Sumo Superdash** so another developer (or your future self) can understand how this AI-assisted, GitHub-driven project operates—or replicate the same pattern for a new project.
+This guide explains the architecture, tooling choices, and end-to-end setup behind **Goro Sumo** so another developer (or your future self) can understand how this AI-assisted, GitHub-driven project operates—or replicate the same pattern for a new project.
 
 ---
 
@@ -44,7 +44,7 @@ Before writing any application code, we committed two concise root documents to 
 
 ### Step 2 — GitHub Repository, CLI & Workflow Labels
 1. Installed GitHub CLI (`gh`) and authenticated once (`gh auth login`).
-2. Created the private repository (`gh repo create sumo-superdash --private --source=. --remote=origin --push`).
+2. Created the private repository (`gh repo create goro-sumo --private --source=. --remote=origin --push`).
 3. Created workflow labels (`backlog`, `ready`, `in-progress`, `phase-0`, `phase-1`) and opened only the first 3 **Phase 0** issues (all starting in `backlog`).
 
 ### Step 3 — Cloudflare Account, Scoped Token & Two D1 Databases
@@ -61,7 +61,7 @@ Before writing any application code, we committed two concise root documents to 
 ### Step 4 — Unified Vite + Cloudflare Worker App (Issues #1 & #2)
 * Used **`@cloudflare/vite-plugin`** with **Vite 6**, **Hono**, **Vitest**, and **Wrangler 4**.
 * Running `npm run dev` starts both Vite HMR and the local Cloudflare Worker / Miniflare runtime together.
-* Running `npm run build` outputs both the client SPA (`dist/client/`) and the Worker bundle (`dist/sumo_superdash/`) plus `.wrangler/deploy/config.json`, which Wrangler automatically uses during deploys and previews.
+* Running `npm run build` outputs both the client SPA (`dist/client/`) and the Worker bundle (`dist/goro_sumo/`) plus `.wrangler/deploy/config.json`, which Wrangler automatically uses during deploys and previews.
 * Configured `wrangler.jsonc` with:
   * Current `compatibility_date` and `observability.enabled = true` + `observability.traces.enabled = true`.
   * `assets.not_found_handling = "single-page-application"` and `assets.run_worker_first = ["/api/*", "/ws/*"]`.
@@ -78,7 +78,7 @@ We split automation into three focused workflows under `.github/workflows/`:
    * Uses concurrency cancellation so pushing a quick follow-up commit cancels the stale run.
 2. **`preview.yml`** *(PR `opened`, `synchronize`, `reopened`, `closed`)*
    * **On open/push:** Re-verifies typecheck & tests → applies pending SQL migrations to the isolated preview D1 DB (`npx wrangler d1 migrations apply DB --remote --preview -y -c wrangler.jsonc`) → builds → runs `npx wrangler preview --name "pr-<N>" --json` → extracts the live `.preview.urls[0]` URL → posts or updates a single sticky PR comment (identified by an HTML comment marker via `actions/github-script@v7`, avoiding extra third-party actions).
-   * **On close/merge:** Deletes the preview environment (`npx wrangler preview delete --name "pr-<N>" --worker-name sumo-superdash -y -c wrangler.jsonc`) and updates the PR comment.
+   * **On close/merge:** Deletes the preview environment (`npx wrangler preview delete --name "pr-<N>" --worker-name goro-sumo -y -c wrangler.jsonc`) and updates the PR comment.
 3. **`deploy.yml`** *(push to `main` or manual `workflow_dispatch`)*
    * Verifies typecheck & tests → applies D1 migrations to `sumo-superdash-prod` (`npx wrangler d1 migrations apply DB --remote -y -c wrangler.jsonc`) → builds → deploys production with `npx wrangler deploy`.
 
@@ -89,7 +89,7 @@ We split automation into three focused workflows under `.github/workflows/`:
 A few subtle Cloudflare + Vite + GitHub Actions details that were caught and resolved during setup:
 
 * **Wrangler `--json` stdout prefix:** `npx wrangler preview --json` prints human-readable asset upload progress lines before the JSON payload. In `preview.yml`, we strip everything before the opening `{` (`sed -n '/^{/,$p'`) before passing stdout to `jq`.
-* **Explicit `-c wrangler.jsonc` for D1 migrations:** After `vite build`, `.wrangler/deploy/config.json` redirects Wrangler to `dist/sumo_superdash/wrangler.json`. Running D1 migrations *before* the build with `-c wrangler.jsonc` keeps migration paths deterministic.
+* **Explicit `-c wrangler.jsonc` for D1 migrations:** After `vite build`, `.wrangler/deploy/config.json` redirects Wrangler to `dist/goro_sumo/wrangler.json`. Running D1 migrations *before* the build with `-c wrangler.jsonc` keeps migration paths deterministic.
 * **Both `preview_database_id` and `previews.d1_databases`:** Wrangler's `d1 migrations apply --remote --preview` reads `preview_database_id` on the top-level D1 binding, while `wrangler preview` uses the `previews` block to bind the preview Worker. Setting both keeps migrations and runtime previews pointed at `sumo-superdash-preview`.
 * **Separate `vitest.config.ts`:** Keeping Vitest's config separate from `vite.config.ts` prevents `@cloudflare/vite-plugin` from interfering with fast pure-Node unit tests.
 * **Non-interactive CI flags:** Passing `-y` to both `wrangler d1 migrations apply` and `wrangler preview delete` prevents CI jobs from hanging on confirmation prompts.

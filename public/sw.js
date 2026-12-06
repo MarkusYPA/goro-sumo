@@ -1,4 +1,4 @@
-const CACHE_NAME = "sumo-superdash-shell-v1";
+const CACHE_NAME = "goro-sumo-shell-v1";
 const PRECACHE_URLS = [
   "/",
   "/manifest.webmanifest",

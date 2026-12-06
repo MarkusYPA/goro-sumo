@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "sumo-superdash",
+  "name": "goro-sumo",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-12-05",
   "observability": {
