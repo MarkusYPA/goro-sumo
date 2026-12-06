@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ARENA_SIZE, WRESTLER_RADIUS } from "../src/shared/constants";
+import { ARENA_SIZE, RING_RADIUS, WRESTLER_RADIUS } from "../src/shared/constants";
 import {
   DEFAULT_PHYSICS_CONFIG,
   createBody,
@@ -13,7 +13,9 @@ import {
   pickDragTarget,
 } from "../src/client/input";
 import {
+  MOBILE_PORTRAIT_ARENA_SPAN,
   computeArenaTransform,
+  isMobilePortraitViewport,
   screenToWorld,
   worldToScreen,
 } from "../src/client/renderer";
@@ -66,6 +68,28 @@ describe("Client arena transform and input helpers", () => {
   it("clamps devicePixelRatio safely between 1 and 2", () => {
     expect(computeArenaTransform(300, 300, 0.5).dpr).toBe(1);
     expect(computeArenaTransform(300, 300, 3).dpr).toBe(2);
+  });
+
+  it("zooms in on portrait mobile viewports while keeping the full circular dohyo visible", () => {
+    expect(isMobilePortraitViewport(390, 844)).toBe(true);
+    expect(isMobilePortraitViewport(844, 390)).toBe(false);
+    expect(isMobilePortraitViewport(1024, 1366)).toBe(false);
+
+    const desktop = computeArenaTransform(390, 520, 2, { mobilePortrait: false });
+    const mobile = computeArenaTransform(390, 520, 2, { mobilePortrait: true });
+
+    expect(mobile.scale).toBeCloseTo(390 / MOBILE_PORTRAIT_ARENA_SPAN, 6);
+    expect(mobile.scale).toBeGreaterThan(desktop.scale);
+
+    // Full circular ring + outer straw rope (~RING_RADIUS + 20) must fit inside canvas width
+    const ringEdgeScreen = worldToScreen(RING_RADIUS + 20, 0, mobile);
+    expect(ringEdgeScreen.x).toBeLessThan(390);
+    expect(ringEdgeScreen.x).toBeGreaterThan(360);
+
+    // Pointer coordinate round-trip remains exact under mobile zoom
+    const back = screenToWorld(ringEdgeScreen.x, ringEdgeScreen.y, mobile);
+    expect(back.x).toBeCloseTo(RING_RADIUS + 20, 6);
+    expect(back.y).toBeCloseTo(0, 6);
   });
 
   it("provides a more generous hit area for touch than mouse", () => {

@@ -1487,3 +1487,11 @@ if (canvas instanceof HTMLCanvasElement) {
   mountArena(canvas);
 }
 void checkWorkerHealth();
+
+if ("serviceWorker" in navigator && import.meta.env.PROD) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker.register("/sw.js").catch(() => {
+      // Ignore service worker registration errors in restricted contexts.
+    });
+  });
+}
